@@ -14,6 +14,7 @@ Commands
     lab render                                         sync the kernel block into CLI files
     lab stats                                          everything in one glance
     lab where                                          resolved paths (dual-boot check)
+    lab canon [topic]                                  the real commands behind each subcommand
     lab logs [--days N]                                recent sessions + proof check
 
 State lives in the vault so obsidian-git backs it up.
@@ -831,6 +832,75 @@ def cmd_doctor(args) -> int:
     return 1 if red else 0
 
 
+# ────────────────────────────── canon ──────────────────────────────
+# The point of this command: `lab` is a wrapper, and a wrapper that hides what it
+# runs stops teaching you the machine. Every subcommand below prints the real
+# command it stands on.
+CANON = {
+    "review": [
+        "reads  AI-OS/Tools/State/recall/events.ndjson   (append-only JSON lines)",
+        "writes one {\"t\":\"review\"} line per grade — never rewrites the log",
+        "appends a '## 🧠 Recall' section to 06 - Daily Logs/$(date +%F).md",
+        "SM-2 lite: new interval = f(grade, ease, current interval)",
+    ],
+    "learn": [
+        "appends one {\"t\":\"learn\"} line to the same event log",
+        "no database, no daemon: the file is the state",
+    ],
+    "next": [
+        "parses YAML frontmatter of 02 - Skills/*.md  (mastery_level, progress, primary)",
+        "reads the first unchecked '- [ ]' line of the matching 01 - Learning Paths/*.md",
+    ],
+    "queue": [
+        "rewrites 00 - Dashboard/Recall Queue.md from the event log",
+        "equivalent shell: grep -c . Tools/State/recall/events.ndjson",
+    ],
+    "doctor": [
+        "socket connect to 127.0.0.1:{7777,3000,11434,3001}   (not curl)",
+        "command -v for each CLI in the roster",
+        "git -C <vault> log -1 --format=%cs ; git -C <vault> status --porcelain",
+        "os.statvfs('$HOME') for free space",
+        "writes 00 - Dashboard/System Health.md",
+    ],
+    "render": [
+        "rewrites the block between <!-- LAB:KERNEL:BEGIN --> and <!-- LAB:KERNEL:END -->",
+        "in ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, ~/.config/opencode/AGENTS.md,",
+        "   ~/.copilot/instructions.md, ~/.agy/AGENTS.md  (only the ones that exist)",
+    ],
+    "sync": [
+        "git -C \"$vault\" pull --rebase --autostash --quiet",
+        "git -C \"$vault\" add -A",
+        "git -C \"$vault\" commit -m \"vault: autosync $(hostname) $(date +%FT%T)\"",
+        "git -C \"$vault\" push --quiet      # then the same for the other vault",
+        "on conflict: git rebase --abort, then write SYNC-CONFLICT.md instead of merging blind",
+    ],
+    "logs": [
+        "globs 06 - Daily Logs/*.md, greps each for artifact + retrieval signals",
+    ],
+    "stats": [
+        "replays the event log; parses 02 - Skills frontmatter",
+    ],
+    "forget": [
+        "appends {\"t\":\"forget\"} — the history is kept, the concept is dropped",
+    ],
+}
+
+
+def cmd_canon(args) -> int:
+    which = args.topic[0] if getattr(args, "topic", None) else ""
+    print("\n  lab is a thin wrapper. These are the commands it stands on:\n")
+    for name, lines in CANON.items():
+        if which and which != name:
+            continue
+        print(f"  lab {name}")
+        for line in lines:
+            print(f"      {line}")
+        print()
+    print("  full alias canon (git/docker/shell): ~/AI-OS/Tools/Cheatsheets/COMMAND-CANON.md")
+    print("  these wrappers are python3 stdlib + git + systemd. Nothing else.\n")
+    return 0
+
+
 # ────────────────────────────── where ──────────────────────────────
 def cmd_where(args) -> int:
     print(f"  vault    {VAULT}")
@@ -926,6 +996,10 @@ def main(argv: list[str]) -> int:
 
     p = sub.add_parser("where", help="show resolved paths (dual-boot sanity check)")
     p.set_defaults(func=cmd_where)
+
+    p = sub.add_parser("canon", help="the real commands behind each lab subcommand")
+    p.add_argument("topic", nargs="*")
+    p.set_defaults(func=cmd_canon)
 
     p = sub.add_parser("stats", help="one-glance summary")
     p.set_defaults(func=cmd_stats)
