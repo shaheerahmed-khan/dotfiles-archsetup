@@ -1,2 +1,3 @@
-#!/bin/bash
-/home/shaheer/.local/bin/runner --rofi
+#!/usr/bin/env bash
+
+exec rofi -show drun -display-drun "Run"

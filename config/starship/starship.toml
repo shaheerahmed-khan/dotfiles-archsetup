@@ -1,269 +1,321 @@
-# ╔═══════════════════════════════════════════════════════════╗
-# ║  Starship Prompt — Catppuccin Mocha Powerline Glass     ║
-# ║  P10k-style angled separators · Feature-rich developer  ║
-# ╚═══════════════════════════════════════════════════════════╝
+# ╭──────────────────────────────────────────────────────────────────────────╮
+# │  starship · neon cyberpunk powerline · dark Catppuccin base              │
+# ╰──────────────────────────────────────────────────────────────────────────╯
+# Line 1 is one continuous powerline:
+#
+#   ╭─  arch  user@host  ~/dir  git  toolchains  12:34      RAM  battery
+#
+# The bar is built from three always-present colour zones so conditional
+# modules (git, language versions, cloud) can appear or vanish without ever
+# leaving a stray or mis-coloured separator:
+#
+#   cyan zone      os + optional WSL distro
+#   navy zone      user@host
+#   magenta zone   directory + every conditional module (git, toolchains, …)
+#   navy zone      clock  -> closes with a rounded right cap
+#
+# Transitions are real powerline arrows (fg = previous zone, bg = next zone)
+# carried by the first always-rendered module of each zone. Rounded caps are
+# wrapped INSIDE their style group — `[](fg:x)` — so they take the zone colour
+# instead of rendering as an unstyled white block. Nothing shells out.
 
-format = """\
-[ $os ](fg:#11111b bg:#cba6f7 bold)[](fg:#cba6f7 bg:#f5e0dc)[ $username ](fg:#11111b bg:#f5e0dc bold)[](fg:#f5e0dc bg:#89b4fa)[ 󰉋 $directory ](fg:#11111b bg:#89b4fa bold)[](fg:#89b4fa bg:#f5c2e7)[ $git_branch$git_status$git_metrics$git_state ](fg:#11111b bg:#f5c2e7)[](fg:#f5c2e7 bg:#a6e3a1)[ $package$nodejs$rust$python$golang$java$dart$docker_context ](fg:#11111b bg:#a6e3a1)[](fg:#a6e3a1 bg:#94e2d5)[ $shell $shlvl $memory_usage ](fg:#11111b bg:#94e2d5)[](fg:#94e2d5 bg:#cba6f7)[  $time ](fg:#11111b bg:#cba6f7 bold)"""
+add_newline = true
+command_timeout = 1500
+scan_timeout = 60
+palette = "neon"
 
-right_format = """\
-[ 󱀒 $cmd_duration ](fg:#11111b bg:#313244)[](fg:#313244 bg:#f9e2af)[ 󰈔 $jobs ](fg:#11111b bg:#f9e2af)[](fg:#f9e2af bg:#f38ba8)[ $status ](fg:#11111b bg:#f38ba8)"""
+format = """[╭─ ](fg:cyan bold)$os$env_var$username$hostname$directory$git_branch$git_commit$git_state$git_status$c$cpp$rust$golang$nodejs$bun$deno$python$lua$java$php$dotnet$docker_context$kubernetes$terraform$aws$azure$gcloud$package$time$fill$memory_usage$battery$line_break[╰─ ](fg:cyan bold)$sudo$cmd_duration$jobs$status[](fg:magenta)[ ⚡ CYBER ](bg:magenta fg:bg bold)[](fg:magenta bg:base)$character"""
 
-palette = "catppuccin_mocha"
-
-[palettes.catppuccin_mocha]
-rosewater = "#f5e0dc"
-flamingo  = "#f2cdcd"
-pink      = "#f5c2e7"
-mauve     = "#cba6f7"
-red       = "#f38ba8"
-maroon    = "#eba0ac"
-peach     = "#fab387"
-yellow    = "#f9e2af"
-green     = "#a6e3a1"
-teal      = "#94e2d5"
-sky       = "#89dceb"
-sapphire  = "#74c7ec"
-blue      = "#89b4fa"
-lavender  = "#b4befe"
-text      = "#cdd6f4"
-subtext1  = "#bac2de"
-subtext0  = "#a6adc8"
-overlay2  = "#9399b2"
-overlay1  = "#7f849c"
-overlay0  = "#6c7086"
-surface2  = "#585b70"
-surface1  = "#45475a"
-surface0  = "#313244"
+[palettes.neon]
+# deep backgrounds (keep the Catppuccin-dark backdrop)
+bg        = "#0B0F19"
 base      = "#1e1e2e"
-mantle    = "#181825"
-crust     = "#11111b"
+base_alt  = "#161C2E"
+surface_0 = "#1E293B"
+surface_1 = "#334155"
+# readable foregrounds
+text      = "#E0F7FC"
+white     = "#EAFBFF"
+muted     = "#94A3B8"
+# neon highlights
+cyan      = "#00F3FF"
+cyan_glow = "#80F8FF"
+teal      = "#00FFD5"
+magenta   = "#FF007F"
+magenta_glow = "#FF80BF"
+purple    = "#9D4EDD"
+purple_soft = "#C084FC"
+blue      = "#3B82F6"
+green     = "#39FF88"
+red       = "#FF0055"
+yellow    = "#FACC15"
+orange    = "#FF9E3D"
 
-# ─── OS ───────────────────────────────────────────────────
+# ── Zone 1 · cyan · OS ────────────────────────────────────────────────────────
 [os]
 disabled = false
-format = '$symbol'
-style = "bg:#cba6f7 fg:#11111b bold"
+style = "bg:cyan fg:bg bold"
+format = "[](fg:cyan)[ $symbol]($style)"
 
 [os.symbols]
-Arch = ""
+Ubuntu = "\uf31b "
+Debian = "\uf306 "
+Arch = "\uf303 "
+Linux = "\uf31a "
+Windows = "\U000f0372 "
+Macos = "\uf302 "
 
-# ─── Username ─────────────────────────────────────────────
+# Optional WSL distro chip extends the cyan zone seamlessly.
+[env_var.WSL_DISTRO_NAME]
+style = "bg:cyan fg:bg bold"
+format = "[ 󰌽 $env_value ]($style)"
+
+# ── Zone 2 · navy · session ───────────────────────────────────────────────────
 [username]
 show_always = true
-style_user = "bg:#f5e0dc fg:#11111b bold"
-style_root = "bg:#f9e2af fg:#11111b bold"
-format = '$user'
+style_user = "bg:base_alt fg:cyan_glow bold"
+style_root = "bg:base_alt fg:red bold"
+format = "[](fg:cyan bg:base_alt)[ 󰬬 $user]($style)"
 
-# ─── Hostname (SSH only) ──────────────────────────────────
 [hostname]
-ssh_only = true
-style = "bg:#74c7ec fg:#11111b bold"
-format = '@ $hostname'
-trim_at = "."
+ssh_only = false
+ssh_symbol = "\ueb01 "
+style = "bg:base_alt fg:cyan_glow bold"
+format = "[@$hostname ]($style)"
 
-# ─── Directory ────────────────────────────────────────────
+# ── Zone 3 · magenta · path + every conditional module ────────────────────────
 [directory]
+style = "bg:magenta fg:bg bold"
+read_only_style = "bg:magenta fg:yellow bold"
+format = "[](fg:base_alt bg:magenta)[ $path ]($style)[$read_only]($read_only_style)"
 truncation_length = 3
 truncation_symbol = "…/"
-style = "bg:#89b4fa fg:#11111b bold"
-read_only = " 🔒"
+truncate_to_repo = true
+read_only = "󰈿 "
+home_symbol = "󰇄 ~"
 
 [directory.substitutions]
-"Documents" = " 9 "
-"Downloads" = "  "
-"Music" = " a "
-"Pictures" = "  "
-"Developer" = " b "
-"AI History Vault" = " 4 "
-"AI-OS" = " e "
-".config" = " 4 "
-".local" = " 0 "
-"Projects" = "  "
+Documents = "󰈙 "
+Downloads = "󰇚 "
+Music = "󰇛 "
+Pictures = "󰉄 "
+Desktop = "󰇅 "
+projects = "󰲋 "
+"/mnt/c/Users/DELL" = "󰍲 ~win"
+"/mnt/c" = "C:"
+"/mnt/d" = "D:"
+".config" = "󰒓 "
+".dotfiles" = "󰊢 "
 
-# ─── Git Branch ───────────────────────────────────────────
+# git — same magenta background, so it just extends the zone. No separators of
+# its own, which keeps a bare shell and a repo shell visually identical up to
+# the point where git starts.
 [git_branch]
-disabled = false
-symbol = " "
-style = "bg:#f5c2e7 fg:#11111b bold"
-
-# ─── Git Status ───────────────────────────────────────────
-[git_status]
-disabled = false
-ahead = '⇡$count'
-behind = '⇣$count'
-diverged = '⇡$count⇣$count'
-up_to_date = ''
-style = "bg:#f5c2e7 fg:#11111b"
-
-# ─── Git Metrics ──────────────────────────────────────────
-[git_metrics]
-disabled = false
-added_style = "fg:#a6e3a1"
-deleted_style = "fg:#f38ba8"
-format = '[ +$added -$deleted ](fg:#11111b bg:#f5c2e7)'
-
-# ─── Git State ────────────────────────────────────────────
-[git_state]
-disabled = false
-style = "bg:#f5c2e7 fg:#11111b"
-format = '[\[$state $progress_current/$progress_total\]](fg:#11111b bg:#f5c2e7)'
+symbol = "\uf418 "
+style = "bg:magenta fg:white bold"
+format = "[ $symbol$branch(:$remote_branch) ]($style)"
 
 [git_commit]
 disabled = false
-style = "bg:#f5c2e7 fg:#11111b"
-format = '[ $hashtag ](fg:#11111b bg:#f5c2e7)'
+only_detached = true
+commit_hash_length = 7
+style = "bg:magenta fg:white"
+format = "[  $hash ]($style)"
 
-# ─── Package ──────────────────────────────────────────────
-[package]
-disabled = false
-symbol = " "
-style = "bg:#a6e3a1 fg:#11111b"
+[git_state]
+style = "bg:magenta fg:bg"
+format = '[ \\($state( $progress_current/$progress_total)\\) ]($style)'
+rebase = "REBASING"
+merge = "MERGING"
+revert = "REVERTING"
+cherry_pick = "CHERRY-PICKING"
+bisect = "BISECTING"
 
-# ─── Node.js ──────────────────────────────────────────────
-[nodejs]
-disabled = false
-symbol = " "
-detect_files = ["package.json", ".node-version", ".nvmrc", "tsconfig.json"]
-detect_extensions = []
-detect_folders = ["node_modules"]
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol($version) ](fg:#11111b bg:#a6e3a1)'
+[git_status]
+style = "bg:magenta fg:yellow bold"
+format = "[ $all_status$ahead_behind ]($style)"
 
-# ─── Rust ─────────────────────────────────────────────────
+[git_metrics]
+disabled = true
+
+# toolchains — magenta zone, dark or neon text on top for high contrast.
+[c]
+symbol = "\ue61e "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+
+[cpp]
+symbol = "\ue61d "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+
 [rust]
-disabled = false
-symbol = " "
-detect_files = ["Cargo.toml", "Cargo.lock"]
-detect_extensions = []
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol($version) ](fg:#11111b bg:#a6e3a1)'
+symbol = "󱘗 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
 
-# ─── Python ───────────────────────────────────────────────
-[python]
-disabled = false
-symbol = " "
-detect_files = ["requirements.txt", "pyproject.toml", "setup.py", "Pipfile", ".python-version"]
-detect_extensions = []
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol$version ](fg:#11111b bg:#a6e3a1)'
-
-# ─── Go ───────────────────────────────────────────────────
 [golang]
-disabled = false
-symbol = " "
-detect_files = ["go.mod", "go.sum"]
-detect_extensions = []
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol($version) ](fg:#11111b bg:#a6e3a1)'
+symbol = "󰟓 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
 
-# ─── Java ─────────────────────────────────────────────────
+[nodejs]
+symbol = "󰎙 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+detect_files = ["package.json", ".node-version", ".nvmrc"]
+detect_folders = ["node_modules"]
+
+[bun]
+symbol = "\ue76f "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+
+[deno]
+symbol = "\ue7c0 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+
+[python]
+symbol = "󰌠 "
+style = "bg:magenta fg:bg bold"
+format = "[  ${symbol}${pyenv_prefix}(${version} )($virtualenv ) ]($style)"
+
+[lua]
+symbol = "󰢱 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+
 [java]
-disabled = false
-symbol = " "
-detect_files = ["pom.xml", "build.gradle", "build.gradle.kts"]
-detect_extensions = []
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol($version) ](fg:#11111b bg:#a6e3a1)'
+symbol = "\ue738 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
 
-# ─── Dart/Flutter ─────────────────────────────────────────
-[dart]
-disabled = false
-symbol = " "
-detect_files = ["pubspec.yaml"]
-detect_extensions = []
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol($version) ](fg:#11111b bg:#a6e3a1)'
+[php]
+symbol = "\ue608 "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
 
-# ─── Docker ───────────────────────────────────────────────
+[dotnet]
+symbol = "\ue77f "
+style = "bg:magenta fg:bg bold"
+format = "[  $symbol $version ]($style)"
+
 [docker_context]
-disabled = false
-symbol = "  "
-detect_files = ["docker-compose.yml", "docker-compose.yaml", "Dockerfile"]
-style = "bg:#a6e3a1 fg:#11111b"
-format = '[ $symbol$context ](fg:#11111b bg:#a6e3a1)'
+symbol = "󰡨 "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$context ]($style)"
+only_with_files = false
 
-# ─── Shell ────────────────────────────────────────────────
-[shell]
+[kubernetes]
 disabled = false
-bash_indicator = ' bash'
-zsh_indicator = ' zsh'
-fish_indicator = ' fish'
-powershell_indicator = ' pwsh'
-unknown_indicator = '?'
-style = "bg:#94e2d5 fg:#11111b"
-format = '[ 󱀰 $indicator ](fg:#11111b bg:#94e2d5)'
+symbol = "󱃾 "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$context ($namespace) ]($style)"
 
-# ─── Shell Level ──────────────────────────────────────────
-[shlvl]
+[terraform]
+symbol = "󱁢 "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$workspace ]($style)"
+
+[aws]
+symbol = "\uf0ef "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$profile ($region) ]($style)"
+
+[azure]
 disabled = false
-threshold = 2
-style = "bg:#94e2d5 fg:#11111b"
-format = 'l$shlvl'
+symbol = "\ue754 "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$subscription ]($style)"
 
-# ─── Memory Usage ─────────────────────────────────────────
-[memory_usage]
-disabled = false
-symbol = "󰍛 "
-threshold = 0
-style = "bg:#94e2d5 fg:#11111b"
-format = '[ $symbol$ram ](fg:#11111b bg:#94e2d5)'
+[gcloud]
+symbol = "󱇶 "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$account ($region) ]($style)"
 
-# ─── Time ─────────────────────────────────────────────────
+[package]
+symbol = "󰏗 "
+style = "bg:magenta fg:white bold"
+format = "[  $symbol$version ]($style)"
+display_private = false
+
+# ── Zone 4 · navy · clock (always present, closes the bar) ────────────────────
 [time]
 disabled = false
-time_format = "%R"
-style = "bg:#cba6f7 fg:#11111b"
+time_format = "%H:%M"
+style = "bg:base_alt fg:cyan_glow bold"
+format = "[](fg:magenta bg:base_alt)[ 󰅙 $time ]($style)[](fg:base_alt bg:base)"
 
-# ─── Character (input prompt) ─────────────────────────────
-[character]
-success_symbol = '[❯](bold ##a6e3a1)'
-error_symbol = '[✗ ](bold ##f38ba8)[❯](bold ##f38ba8)'
-
-# ─── Command Duration (>2s) ───────────────────────────────
-[cmd_duration]
-disabled = false
-min_time = 2_000
-style = "bg:#313244 fg:#f9e2af"
-format = '󱀒 $duration '
-
-# ─── Jobs ─────────────────────────────────────────────────
-[jobs]
-disabled = false
-symbol = "󰈔"
-style = "bg:#f9e2af fg:#11111b"
-format = '$symbol $number '
-
-# ─── Status ───────────────────────────────────────────────
-[status]
-symbol = '✗'
-success_symbol = ''
-disabled = false
-style = "bg:#f38ba8 fg:#11111b"
-format = '$symbol '
-
-# ─── Fill ─────────────────────────────────────────────────
+# fill the gap, then right-aligned neon vitals (plain text, no caps to get wrong)
 [fill]
 symbol = " "
 
-# ─── Disabled Modules ─────────────────────────────────────
-[localip]
-disabled = true
-[sudo]
-disabled = true
+[memory_usage]
+disabled = false
+threshold = 0
+symbol = "󰍛"
+style = "fg:cyan_glow bold"
+format = "[ 󰍛 $ram ]($style)"
+
 [battery]
-disabled = true
-[container]
-disabled = true
-[kubernetes]
-disabled = true
-[terraform]
-disabled = true
-[nix_shell]
-disabled = true
-[conda]
-disabled = true
-[spack]
-disabled = true
-[azure]
-disabled = true
+disabled = false
+full_symbol = "󰁹 "
+charging_symbol = "󰂄 "
+discharging_symbol = "󰁾 "
+unknown_symbol = "󰂑 "
+empty_symbol = "󰂎 "
+format = "[ $symbol$percentage ]($style)"
+
+[[battery.display]]
+threshold = 20
+style = "fg:red bold"
+
+[[battery.display]]
+threshold = 50
+style = "fg:yellow bold"
+
+[[battery.display]]
+threshold = 100
+style = "fg:green bold"
+
+# ── Line 2 · status + prompt ──────────────────────────────────────────────────
+[sudo]
+disabled = false
+symbol = "󰄻"
+style = "bg:red fg:bg bold"
+format = "[](fg:red)[ $symbol ROOT ]($style)[](fg:red bg:base)"
+
+[jobs]
+symbol = "󰒋 "
+style = "fg:cyan_glow bold"
+format = "[$symbol$number ]($style)"
+number_threshold = 1
+
+[cmd_duration]
+min_time = 500
+style = "fg:yellow bold"
+format = "[ 󱎫 $duration ]($style)"
+show_milliseconds = false
+
+[status]
+disabled = false
+symbol = "󰅙 "
+success_symbol = ""
+not_executable_symbol = "󰍉 "
+not_found_symbol = "󰍉 "
+sigint_symbol = "󰐊 "
+signal_symbol = "󱐋 "
+style = "fg:red bold"
+format = "[$symbol$status ]($style)"
+
+[character]
+success_symbol = "[❯](bold fg:cyan)"
+error_symbol = "[❯](bold fg:red)"
+vimcmd_symbol = "[❮](bold fg:green)"
+vimcmd_replace_one_symbol = "[❮](bold fg:purple_soft)"
+vimcmd_replace_symbol = "[❮](bold fg:purple_soft)"
+vimcmd_visual_symbol = "[❮](bold fg:yellow)"
+
+[line_break]
+disabled = false

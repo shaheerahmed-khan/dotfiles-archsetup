@@ -430,6 +430,23 @@ install_packages() {
   DEV_PKGS=(
     github-cli delta lazygit
     python python-pip nodejs npm
+    clang lld llvm lldb cmake ninja meson ccache gdb
+    rustup rust-analyzer
+    go gopls delve golangci-lint
+    bun deno pnpm yarn typescript prettier eslint
+    typescript-language-server vscode-json-languageserver
+    vscode-css-languageserver vscode-html-languageserver
+    python-pipx uv python-black ruff mypy python-poetry
+    python-pytest python-virtualenv ipython pyright
+    php composer
+    ruby ruby-bundler
+    lua51 luarocks lua51-luarocks lua-language-server
+    jdk-openjdk maven gradle kotlin
+    dotnet-sdk dart julia
+    docker docker-compose docker-buildx
+    kubectl helm terraform aws-cli azure-cli google-cloud-cli
+    ansible minikube k9s
+    shellcheck shfmt tree-sitter-cli
   )
 
   APP_PKGS=(
@@ -492,6 +509,26 @@ install_packages() {
   fi
 
   ok "Packages installed"
+}
+
+# ══════════════════════════════════════════════════════════
+#  DEV TOOLCHAIN INIT
+# ══════════════════════════════════════════════════════════
+setup_dev_toolchains() {
+  $INSTALL_DEV || return 0
+  step "Configuring Dev Toolchains"
+
+  if command -v rustup &>/dev/null; then
+    rustup default stable &>/dev/null || warn "Could not set default Rust toolchain"
+    rustup component add clippy rustfmt rust-analyzer &>/dev/null || true
+    ok "Rust toolchain (rustc/cargo/clippy/rustfmt/rust-analyzer)"
+  fi
+
+  if command -v docker &>/dev/null; then
+    sudo usermod -aG docker "$USER" &>/dev/null || true
+    sudo systemctl enable --now docker &>/dev/null || warn "Could not enable Docker"
+    ok "Docker enabled — log out/in for group access"
+  fi
 }
 
 # ══════════════════════════════════════════════════════════
@@ -625,9 +662,53 @@ link_dotfiles() {
     done
     [ -f "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" ] && \
       link "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" "$CONFIG_DIR/mimeapps.list"
+
+    # VS Code. Arch's `code` is code-oss, which reads "Code - OSS/User".
+    for app in "Code" "Code - OSS"; do
+      for f in settings.json keybindings.json tasks.json extensions.json; do
+        [ -f "$DOTFILES_DIR/config/vscode/$f" ] && \
+          link "$DOTFILES_DIR/config/vscode/$f" "$CONFIG_DIR/$app/User/$f"
+      done
+      for f in "$DOTFILES_DIR"/config/vscode/snippets/*.json; do
+        [ -e "$f" ] && link "$f" "$CONFIG_DIR/$app/User/snippets/$(basename "$f")"
+      done
+    done
+
+    # Cyber-Hub user service (dashboard reads both Obsidian vaults).
+    [ -f "$DOTFILES_DIR/config/systemd/user/cyberpunk-hub.service" ] && \
+      link "$DOTFILES_DIR/config/systemd/user/cyberpunk-hub.service" "$CONFIG_DIR/systemd/user/cyberpunk-hub.service"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user enable cyberpunk-hub.service >/dev/null 2>&1 || true
   fi
 
   ok "Dotfiles linked"
+}
+
+# ══════════════════════════════════════════════════════════
+#  WIRE OBSIDIAN VAULTS
+# ══════════════════════════════════════════════════════════
+wire_vault() {
+  local name="$1" repo="$2" dst="$HOME/$1"
+  if [ -d "$dst/.git" ]; then
+    ok "Vault already wired: $name"
+    return
+  fi
+  if [ -n "$(ls -A "$dst" 2>/dev/null)" ]; then
+    warn "Skipping $name: $dst is not empty and not a git repo"
+    return
+  fi
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    gh repo clone "$repo" "$dst" >/dev/null 2>&1 && ok "Cloned vault: $name" || warn "Could not clone $name"
+  else
+    git clone "https://github.com/$repo.git" "$dst" >/dev/null 2>&1 && ok "Cloned vault: $name" || warn "Could not clone $name (auth?)"
+  fi
+}
+
+wire_vaults() {
+  step "Wiring Obsidian Vaults"
+  command -v git >/dev/null 2>&1 || { warn "git not found; skipping vaults"; return; }
+  wire_vault "AI-OS" "shaheerahmed-khan/AI-OS"
+  wire_vault "AI History Vault" "shaheerahmed-khan/AI-History-Vault"
 }
 
 # ══════════════════════════════════════════════════════════
@@ -736,7 +817,9 @@ main() {
   confirm "  Proceed?" y || exit 0
 
   install_packages
+  setup_dev_toolchains
   link_dotfiles
+  wire_vaults
   apply_intelligent_config
   configure_bootloader
   setup_shell

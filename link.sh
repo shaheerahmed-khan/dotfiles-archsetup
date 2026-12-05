@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TS="$(date +%Y%m%d-%H%M%S)"
+BK="$HOME/.dotfiles-backup-$TS"
+
+link() {
+    local src="$REPO/$1" dst="$2" rel
+    [ -e "$src" ] || { echo "skip (missing): $1"; return; }
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+        if [ "$(readlink -f "$dst")" = "$(readlink -f "$src")" ]; then
+            echo "ok (already linked): $dst"; return
+        fi
+        rel="${dst#"$HOME"/}"
+        mkdir -p "$BK/$(dirname "$rel")"
+        mv "$dst" "$BK/$rel"
+        echo "backed up: $dst -> $BK/$rel"
+    fi
+    mkdir -p "$(dirname "$dst")"
+    ln -s "$src" "$dst"
+    echo "linked: $dst -> $src"
+}
+
+for f in .zshrc .bashrc .bash_profile .profile .tmux.conf .gitconfig; do
+    link "$f" "$HOME/$f"
+done
+
+for d in alacritty bat dunst environment.d fastfetch fish gtk-3.0 gtk-4.0 \
+         hypr kitty lazygit nvim obsidian oh-my-posh rofi waybar; do
+    link "config/$d" "$HOME/.config/$d"
+done
+
+link "config/Kvantum/kvantum.kvconfig" "$HOME/.config/Kvantum/kvantum.kvconfig"
+link "config/starship/starship.toml" "$HOME/.config/starship.toml"
+link "config/mimeapps.list/mimeapps.list" "$HOME/.config/mimeapps.list"
+
+# VS Code. Arch's `code` resolves to code-oss, which reads "Code - OSS/User",
+# so wire both names to the same tracked files.
+for app in "Code" "Code - OSS"; do
+    mkdir -p "$HOME/.config/$app/User"
+    for f in settings.json keybindings.json tasks.json extensions.json; do
+        link "config/vscode/$f" "$HOME/.config/$app/User/$f"
+    done
+    for f in config/vscode/snippets/*.json; do
+        [ -e "$f" ] || continue
+        link "config/vscode/snippets/$(basename "$f")" "$HOME/.config/$app/User/snippets/$(basename "$f")"
+    done
+done
+
+# Cyber-Hub user service (the dashboard reads both Obsidian vaults).
+link "config/systemd/user/cyberpunk-hub.service" "$HOME/.config/systemd/user/cyberpunk-hub.service"
+
+# ── Shared learning engine (the half of the system that builds skill) ──────
+# `lab` is the Arch implementation of the state contract in
+# AI-OS/Tools/State/SCHEMA.md. Windows runs Tools/Scripts/lab.ps1 against the
+# same append-only log, so a review on either boot reaches the other.
+mkdir -p "$HOME/.local/bin"
+link "bin/lab" "$HOME/.local/bin/lab"
+link "config/lab" "$HOME/.config/lab"
+for u in lab-health.service lab-health.timer lab-sync.service lab-sync.timer; do
+    link "systemd/user/$u" "$HOME/.config/systemd/user/$u"
+done
+
+systemctl --user daemon-reload >/dev/null 2>&1 || true
+systemctl --user enable cyberpunk-hub.service >/dev/null 2>&1 || true
+# 10-minute health snapshot + 15-minute dual-boot memory sync
+systemctl --user enable --now lab-health.timer lab-sync.timer >/dev/null 2>&1 || true
+
+# Obsidian vaults are their own repos, so wire them to persist work history.
+wire_vault() {
+    local name="$1" repo="$2" dst="$HOME/$1"
+    if [ -d "$dst/.git" ]; then
+        echo "ok (vault wired): $name"
+        return
+    fi
+    if [ -n "$(ls -A "$dst" 2>/dev/null)" ]; then
+        echo "skip (non-empty, not a git repo): $dst"
+        return
+    fi
+    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+        gh repo clone "$repo" "$dst" >/dev/null 2>&1 && echo "cloned vault: $name" || echo "could not clone: $name"
+    else
+        git clone "https://github.com/$repo.git" "$dst" >/dev/null 2>&1 && echo "cloned vault: $name" || echo "could not clone: $name (auth?)"
+    fi
+}
+wire_vault "AI-OS" "shaheerahmed-khan/AI-OS"
+wire_vault "AI History Vault" "shaheerahmed-khan/AI-History-Vault"
+
+if [ -d "$BK" ]; then
+    echo "Backup of replaced files: $BK"
+else
+    echo "No files needed backing up."
+fi

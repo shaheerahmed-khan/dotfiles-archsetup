@@ -1,16 +1,24 @@
-# History
+# ╔═══════════════════════════════════════════════════════════╗
+# ║  Zsh — Catppuccin Mocha · Fast · Feature-rich             ║
+# ╚═══════════════════════════════════════════════════════════╝
+
+# ── History ───────────────────────────────────────────────
 HISTFILE=~/.zsh_history
-HISTSIZE=50000
-SAVEHIST=50000
+HISTSIZE=100000
+SAVEHIST=100000
+setopt EXTENDED_HISTORY
 setopt HIST_IGNORE_DUPS
 setopt HIST_IGNORE_SPACE
 setopt HIST_FIND_NO_DUPS
+setopt HIST_EXPIRE_DUPS_FIRST
+setopt HIST_VERIFY
+setopt HIST_REDUCE_BLANKS
+setopt HIST_FCNTL_LOCK
 setopt SHARE_HISTORY
 setopt APPEND_HISTORY
 setopt INC_APPEND_HISTORY
-setopt HIST_REDUCE_BLANKS
 
-# Options
+# ── Shell options ─────────────────────────────────────────
 setopt AUTO_CD
 setopt AUTO_PUSHD
 setopt PUSHD_IGNORE_DUPS
@@ -22,60 +30,102 @@ setopt GLOB_DOTS
 setopt NO_BEEP
 setopt INTERACTIVE_COMMENTS
 setopt PROMPT_SUBST
+setopt EXTENDED_GLOB
+setopt NUMERIC_GLOB_SORT
+unsetopt FLOW_CONTROL
+stty -ixon 2>/dev/null
 
-# Completion
-# Register third-party completions before compinit builds/loads its cache.
-# This keeps command completion complete without re-scanning every shell launch.
-fpath=(~/.zsh/plugins/zsh-completions/src $fpath)
+KEYTIMEOUT=1
+WORDCHARS='*?_-.[]~=/&;!#$%^(){}<>'
+
+# ── Completion ────────────────────────────────────────────
+fpath=(/usr/share/zsh/plugins/zsh-completions/src ~/.zsh/plugins/zsh-completions/src $fpath)
 autoload -Uz compinit
-_compcache="$HOME/.cache/zsh/compcache"
-_compcache_version="$HOME/.cache/zsh/.compcache-v2"
-if [[ ! -f "$_compcache_version" ]]; then
-  compinit -d "$_compcache"
-  touch "$_compcache_version"
+_cache_dir="$HOME/.cache/zsh"
+mkdir -p "$_cache_dir"
+_compdump="$_cache_dir/compdump"
+if [[ ! -f "$_compdump" ]] || [[ -n "$(find "$_compdump" -mtime +1 2>/dev/null)" ]]; then
+  compinit -d "$_compdump"
 else
-  compinit -C -d "$_compcache"
+  compinit -C -d "$_compdump"
 fi
-unset _compcache _compcache_version
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
+
+zstyle ':completion:*' completer _extensions _complete _approximate
+zstyle ':completion:*' use-cache on
+zstyle ':completion:*' cache-path "$_cache_dir/zcompcache"
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
 zstyle ':completion:*' menu select
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 zstyle ':completion:*' squeeze-slashes true
-zstyle ':completion:*' use-cache on
-zstyle ':completion:*' cache-path ~/.cache/zsh/compcache
 zstyle ':completion:*' list-prompt ''
 zstyle ':completion:*' select-prompt ''
-zstyle ':completion:*' format ' %F{cyan}-- %d --%f'
+zstyle ':completion:*' format ' %F{cyan}── %d ──%f'
 zstyle ':completion:*' group-name ''
-zstyle ':completion:*:descriptions' format '%F{blue}Completing:%f %d'
+zstyle ':completion:*:descriptions' format '%F{blue}── %d ──%f'
 zstyle ':completion:*:warnings' format '%F{red}No matches%f'
 zstyle ':completion:*:functions' list-colors '=*=#cba6f7'
 zstyle ':completion:*:directories' list-colors '=*=#89b4fa'
 zstyle ':completion:*:commands' list-colors '=*=#f9e2af'
+zstyle ':completion:*:executables' list-colors '=*=#a6e3a1'
 zstyle ':completion:*:kill:*' list-colors '=(#b) #0=0;font-weight=bold;fg=#f38ba8'
 zstyle ':completion:*:*:kill:*:processes' list-colors '=(#b) #0=0;type=service;fg=#a6e3a1'
+zstyle ':completion:*:sudo:*' command-path /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin /usr/bin/core_perl
+zstyle ':completion:*' rehash true
 
-# Plugins
-source ~/.zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
-source ~/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+# ── Autosuggestions ───────────────────────────────────────
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#6c7086'
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
+ZSH_AUTOSUGGEST_USE_ASYNC=1
+for _p in /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
+          ~/.zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh; do
+  [[ -f $_p ]] && { source $_p; break }
+done
 
-# Bindings
+# ── Key bindings ──────────────────────────────────────────
 bindkey -e
-bindkey '^[[A' history-search-backward
-bindkey '^[[B' history-search-forward
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+zle -N up-line-or-beginning-search
+zle -N down-line-or-beginning-search
+bindkey '^[[A' up-line-or-beginning-search
+bindkey '^[[B' down-line-or-beginning-search
 bindkey '^[[C' forward-word
 bindkey '^[[D' backward-word
-bindkey '^H' backward-kill-word
-bindkey '^[[3~' delete-char
 bindkey '^[[1;5C' forward-word
 bindkey '^[[1;5D' backward-word
-bindkey '^[[Z' reverse-menu-complete
+bindkey '^[[1;3C' forward-word
+bindkey '^[[1;3D' backward-word
+bindkey '^H' backward-kill-word
+bindkey '^[[3~' delete-char
 bindkey '^[[H' beginning-of-line
 bindkey '^[[F' end-of-line
+bindkey '^[[Z' reverse-menu-complete
 bindkey '^U' backward-kill-line
 bindkey '^K' kill-line
 
-# ── File Listing ──────────────────────────────────────────
+# ── Syntax highlighting (must load last) ──────────────────
+for _p in /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+          ~/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
+  [[ -f $_p ]] && { source $_p; break }
+done
+ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets pattern cursor)
+typeset -A ZSH_HIGHLIGHT_STYLES
+ZSH_HIGHLIGHT_STYLES[command]='fg=#89b4fa,bold'
+ZSH_HIGHLIGHT_STYLES[builtin]='fg=#89b4fa,bold'
+ZSH_HIGHLIGHT_STYLES[alias]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[function]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[hashed-command]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[path]='fg=#f5e0dc'
+ZSH_HIGHLIGHT_STYLES[globbing]='fg=#f9e2af'
+ZSH_HIGHLIGHT_STYLES[options]='fg=#fab387'
+ZSH_HIGHLIGHT_STYLES[unknown-token]='fg=#f38ba8,bold'
+ZSH_HIGHLIGHT_STYLES[reserved-word]='fg=#cba6f7'
+ZSH_HIGHLIGHT_STYLES[single-quoted-argument]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[double-quoted-argument]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[comment]='fg=#6c7086'
+ZSH_HIGHLIGHT_STYLES[cursor]='fg=#11111b'
+
+# ── File listing / preview / diff ─────────────────────────
 alias ls='eza --icons --group-directories-first'
 alias ll='eza -la --icons --group-directories-first --git'
 alias lt='eza -T --icons --group-directories-first --level=2'
@@ -86,13 +136,10 @@ alias l.='eza -d .* --icons --group-directories-first'
 alias lx='eza -la --icons --group-directories-first --sort=extension'
 alias lf='eza -la --icons --group-directories-first --sort=size'
 alias lh='eza -la --icons --group-directories-first --sort=modified'
-
-# ── Cat / Preview ─────────────────────────────────────────
+alias tree='eza --tree --icons --group-directories-first'
 alias cat='bat --paging=never --style=auto'
 alias catp='bat --paging=never'
 alias catg='bat --paging=never --style=numbers,grid'
-
-# ── Search / Diff ─────────────────────────────────────────
 alias grep='grep --color=auto'
 alias diff='delta'
 alias pg='ps aux | grep'
@@ -112,12 +159,18 @@ alias mv='mv -i'
 alias mkdir='mkdir -pv'
 alias ln='ln -iv'
 
-# ── Network ───────────────────────────────────────────────
+# ── Network / system ──────────────────────────────────────
 alias ports='ss -tulanp'
-alias myip='curl -s ifconfig.me'
+alias myip='curl -s https://ipinfo.io/json | bat -l json'
 alias localip='ip -brief addr'
 alias ping3='ping -c 3'
 alias fastping='ping -c 10 -s 1'
+alias now='date "+%Y-%m-%d %H:%M:%S"'
+alias week='date +%V'
+alias mount='mount | column -t'
+alias h='history -20'
+alias j='jobs -l'
+alias path='echo -e ${PATH//:/\\n}'
 
 # ── Git ───────────────────────────────────────────────────
 alias gs='git status -sb'
@@ -147,7 +200,7 @@ alias grba='git rebase --abort'
 alias gbl='git blame -w'
 alias gls='git ls-files --others --exclude-standard'
 
-# ── NPM / Node ────────────────────────────────────────────
+# ── Node ──────────────────────────────────────────────────
 alias dev='npm run dev'
 alias build='npm run build'
 alias tst='npm test'
@@ -157,11 +210,11 @@ alias nid='npm install -D'
 alias nrd='npm run dev'
 alias nrb='npm run build'
 alias nrt='npm run test'
-alias nnu='npm run lint:fix 2>/dev/null || npm run format 2>/dev/null || true'
 alias nlg='npm list -g --depth=0'
-alias ncu='ncu -i'
+alias ncu='npm outdated'
 
 # ── Docker ────────────────────────────────────────────────
+if command -v docker >/dev/null 2>&1; then
 alias d='docker'
 alias dc='docker compose'
 alias dps='docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
@@ -176,6 +229,7 @@ alias dup='docker compose up -d'
 alias ddown='docker compose down'
 alias drestart='docker compose restart'
 alias dstats='docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}"'
+fi
 
 # ── Tools ─────────────────────────────────────────────────
 alias lg='lazygit'
@@ -186,27 +240,23 @@ alias vf='nvim $(fzf)'
 alias yz='yazi'
 alias tt='tmux attach -t 0 || tmux new-session'
 alias tn='tmux new-session -s'
+alias serve='python3 -m http.server 8000'
+alias reload='source ~/.zshrc && echo "Zsh config reloaded!"'
 
 # ── Python / uv ───────────────────────────────────────────
 alias py='python3'
-alias pip='uv pip'
-alias venv='uv venv'
 alias avenv='source .venv/bin/activate'
-alias uvinit='uv init'
-alias uvadd='uv add'
-alias uvsync='uv sync'
-
-# ── System ────────────────────────────────────────────────
-alias path='echo -e ${PATH//:/\\n}'
-alias now='date "+%Y-%m-%d %H:%M:%S"'
-alias week='date +%V'
-alias mount='mount | column -t'
-alias h='history -20'
-alias j='jobs -l'
-alias updatedb='sudo updatedb'
+if (( $+commands[uv] )); then
+  alias pip='uv pip'
+  alias venv='uv venv'
+  alias uvinit='uv init'
+  alias uvadd='uv add'
+  alias uvsync='uv sync'
+fi
 
 # ── Functions ─────────────────────────────────────────────
 mkcd() { mkdir -p "$1" && cd "$1"; }
+take() { mkcd "$1"; }
 
 extract() {
   if [ -f "$1" ]; then
@@ -215,14 +265,14 @@ extract() {
       *.tar.gz)  tar xzf "$1" ;;
       *.tar.xz)  tar xJf "$1" ;;
       *.bz2)     bunzip2 "$1" ;;
-      *.rar)     unrar x "$1" ;;
+      *.rar)     bsdtar -xf "$1" ;;
       *.gz)      gunzip "$1" ;;
       *.tar)     tar xf "$1" ;;
       *.tbz2)    tar xjf "$1" ;;
       *.tgz)     tar xzf "$1" ;;
-      *.zip)     unzip "$1" ;;
+      *.zip)     unzip "$1" 2>/dev/null || bsdtar -xf "$1" ;;
       *.Z)       uncompress "$1" ;;
-      *.7z)      7z x "$1" ;;
+      *.7z)      bsdtar -xf "$1" ;;
       *.xz)      unxz "$1" ;;
       *)         echo "'$1' cannot be extracted" ;;
     esac
@@ -231,30 +281,74 @@ extract() {
   fi
 }
 
+ex() {
+  if [ -f "$1" ]; then extract "$1"
+  elif [ -d "$1" ]; then cd "$1"
+  else echo "'$1' is not a valid file or directory"; fi
+}
+
+ff()   { find . -type f -iname "*$1*" 2>/dev/null }
+fdir() { find . -type d -iname "*$1*" 2>/dev/null }
+bak()  { cp "$1"{,.bak-$(date +%Y%m%d-%H%M%S)} }
+usage(){ du -sh * 2>/dev/null | sort -rh | head -20 }
+gcmall(){ git add --all && git commit -m "$1" }
+dclean(){ docker system prune -af && docker volume prune -f }
+
+fkill() {
+  local pid
+  pid=$(ps -ef | sed 1d | fzf -m --reverse --header='Select process(es) to kill' | awk '{print $2}')
+  if [ -n "$pid" ]; then
+    echo "$pid" | xargs -r kill -${1:-9} && echo "Killed: $pid"
+  fi
+}
+
+cdf() {
+  local dir
+  dir=$(find . -type d -not -path '*/.*' 2>/dev/null | fzf --reverse +m) && cd "$dir"
+}
+
+gitroot() { cd "$(git rev-parse --show-toplevel 2>/dev/null)" || echo "Not in a git repo"; }
+
+weather() { curl -s "wttr.in/${1:-}?format=3"; }
+
+sysinfo() {
+  printf '\n  %s\n' "$(uname -nr)"
+  printf '  Uptime : %s\n' "$(uptime -p | sed 's/up //')"
+  printf '  Memory : %s\n' "$(free -h | awk '/Mem:/{print $3" / "$2}')"
+  printf '  Load   : %s\n\n' "$(cut -d' ' -f1-3 /proc/loadavg)"
+}
+
 # ── Path ──────────────────────────────────────────────────
-alias_path_add() {
+path_add() {
   if [[ -d "$1" ]] && [[ ":$PATH:" != *":$1:"* ]]; then
     export PATH="$1:$PATH"
   fi
 }
+path_add "$HOME/.local/bin"
+path_add "$HOME/.npm-global/bin"
+path_add "$HOME/.cargo/bin"
+path_add "$HOME/go/bin"
+path_add "$HOME/.local/share/fnm"
+
+# ── Environment ───────────────────────────────────────────
+export EDITOR='nvim'
+export VISUAL='nvim'
+export PAGER='less'
+export LESS='-R -F -X -i -M'
+export MANPAGER='sh -c "col -bx | bat -l man -p"'
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+export TMPDIR=/tmp
+export GPG_TTY=$(tty 2>/dev/null || echo)
+export STARSHIP_CONFIG="$HOME/.config/starship.toml"
 
 # ── fnm (Fast Node Manager) ───────────────────────────────
-export PATH="$HOME/.local/share/fnm:$PATH"
-eval "$(fnm env)"
+if command -v fnm >/dev/null 2>&1; then
+  eval "$(fnm env --use-on-cd --shell zsh)"
+fi
 
-alias_path_add "$HOME/.local/bin"
-alias_path_add "$HOME/.npm-global/bin"
-alias_path_add "$HOME/.cargo/bin"
-alias_path_add "$HOME/go/bin"
-
-# ── uv (Fast Python) ─────────────────────────────────────
+# ── uv ────────────────────────────────────────────────────
 export UV_CACHE_DIR="$HOME/.cache/uv"
-
-# ── Starship ──────────────────────────────────────────────
-eval "$(starship init zsh)"
-
-# ── Zoxide ────────────────────────────────────────────────
-eval "$(zoxide init zsh)"
 
 # ── FZF ───────────────────────────────────────────────────
 export FZF_DEFAULT_OPTS=" \
@@ -265,91 +359,39 @@ export FZF_DEFAULT_OPTS=" \
 --color=border:#45475a,separator:#45475a,scrollbar:#585b70 \
 --color=label:#a6adc8 \
 --multi \
---height=40% \
+--height=45% \
 --layout=reverse \
 --border=rounded \
 --border-color='#45475a' \
 --info=inline-right \
 --prompt='[ Neil ]> ' \
---pointer=' ->' \
---marker=' *'"
-
+--pointer='  ' \
+--marker='  '"
 export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
 export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
 export FZF_CTRL_T_OPTS="--preview 'bat --color=always --style=numbers --line-range=:200 {}' --bind 'ctrl-/:change-preview-window(down|hidden|)'"
-export FZF_ALT_C_OPTS="--preview 'tree -C {} | head -50'"
+export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
+export FZF_ALT_C_OPTS="--preview 'eza --tree --icons --level=2 {} 2>/dev/null | head -60'"
+[[ -f /usr/share/fzf/key-bindings.zsh ]] && source /usr/share/fzf/key-bindings.zsh
+[[ -f /usr/share/fzf/completion.zsh ]]   && source /usr/share/fzf/completion.zsh
 
-# ── Environment ───────────────────────────────────────────
-export EDITOR='nvim'
-export VISUAL='nvim'
-export MANPAGER='sh -c "col -bx | bat -l man -p"'
-export LANG=en_US.UTF-8
-export LC_ALL=en_US.UTF-8
-export TMPDIR=/tmp
+# ── Zoxide ────────────────────────────────────────────────
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh --cmd cd)"
+fi
 
-# ── Cyberpunk Hub ─────────────────────────────────────────
-cyber-hub() {
-  if ! systemctl --user is-active cyberpunk-hub.service &>/dev/null; then
-    systemctl --user start cyberpunk-hub.service
-    echo "Starting Cyberpunk Hub..."
-    sleep 1
-  fi
-  xdg-open http://127.0.0.1:7777 2>/dev/null || echo "Open http://127.0.0.1:7777"
-}
-cyber-stop() { systemctl --user stop cyberpunk-hub.service; echo "Cyberpunk Hub stopped"; }
-cyber-status() { systemctl --user status cyberpunk-hub.service; }
+# ── direnv / command-not-found ────────────────────────────
+command -v direnv >/dev/null 2>&1 && eval "$(direnv hook zsh)"
+[[ -f /usr/share/doc/pkgfile/command-not-found.zsh ]] && source /usr/share/doc/pkgfile/command-not-found.zsh
 
-# ── Utility Functions ─────────────────────────────────────
-# Extract archive with auto-detection
-ex() {
-  if [ -f "$1" ]; then
-    extract "$1"
-  elif [ -d "$1" ]; then
-    cd "$1"
-  else
-    echo "'$1' is not a valid file or directory"
-  fi
-}
+# ── Terminal title ────────────────────────────────────────
+autoload -Uz add-zsh-hook
+_title_precmd() { print -Pn "\e]2;%~\a\e]1;%~\a" }
+_title_preexec() { print -Pn "\e]2;$1\a" }
+add-zsh-hook precmd _title_precmd
+add-zsh-hook preexec _title_preexec
 
-# Create dir and cd into it
-mk() { mkdir -p "$1" && cd "$1"; }
-
-# Find file by name
-ff() { find . -type f -iname "*$1*" 2>/dev/null; }
-
-# Find directory by name
-fdir() { find . -type d -iname "*$1*" 2>/dev/null; }
-
-# Quick backup
-bak() { cp "$1"{,.bak-$(date +%Y%m%d-%H%M%S)}; }
-
-# Show disk usage for current dir
-usage() { du -sh * | sort -rh | head -20; }
-
-# Git commit all with message
-gcmall() { git add --all && git commit -m "$1"; }
-
-# Docker cleanup
-dclean() { docker system prune -af && docker volume prune -f; }
-
-# ── Aliases ───────────────────────────────────────────────
-alias keys="sys-manual"
-alias health="sys-health"
-alias clean="sys-clean"
-alias runner="~/.local/bin/runner"
-alias menu="~/.local/bin/runner"
-alias os="~/.local/bin/runner"
-alias scratch="~/.local/bin/scratch"
-alias note="~/.local/bin/scratch"
-alias cap="capture"
-alias drill="mastery drill"
-alias model="think"
-alias flow="focus"
-alias pj="proj"
-alias ref="cheat"
-alias ports="ss -tulpn"
-alias myip="curl -s https://ipinfo.io/json | bat -l json"
-alias bench="python3 -c 'import time; t0=time.time(); sum(i*i for i in range(20000000)); print(f\"CPU Compute: {time.time()-t0:.3f}s\")'"
-alias pf='python3 -m http.server 8000'
-alias reload='source ~/.zshrc && echo "Zsh config reloaded!"'
+# ── Starship ──────────────────────────────────────────────
+if command -v starship >/dev/null 2>&1; then
+  eval "$(starship init zsh)"
+fi

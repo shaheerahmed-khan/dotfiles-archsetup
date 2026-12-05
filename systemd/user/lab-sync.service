@@ -1,0 +1,6 @@
+[Unit]
+Description=Carry the vault memory between boots (lab sync)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/lab sync

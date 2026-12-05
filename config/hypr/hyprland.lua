@@ -8,7 +8,7 @@ hl.monitor({
     output   = "",
     mode     = "preferred",
     position = "auto",
-    scale    = "auto",
+    scale    = 1.25,
 })
 
 -------------------
@@ -16,6 +16,7 @@ hl.monitor({
 -------------------
 hl.on("hyprland.start", function ()
     hl.exec_cmd("hyprpaper")
+    hl.exec_cmd("hypridle")
     hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
@@ -35,13 +36,14 @@ hl.env("HYPRCURSOR_THEME", "Catppuccin Mocha Dark")
 hl.env("GTK_THEME", "catppuccin-mocha-blue-standard+default")
 hl.env("GTK_ICON_THEME", "Papirus-Dark")
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+hl.env("QT_STYLE_OVERRIDE", "kvantum")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("MOZ_ENABLE_WAYLAND", "1")
 hl.env("GDK_BACKEND", "wayland,x11")
 hl.env("CLUTTER_BACKEND", "wayland")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
-hl.env("XDG_SCREENSHOTS_DIR", "$HOME/Pictures/Screenshots")
+hl.env("XDG_SCREENSHOTS_DIR", (os.getenv("HOME") or "") .. "/Pictures/Screenshots")
 
 -----------------------
 ---- LOOK AND FEEL ----
@@ -171,7 +173,7 @@ hl.config({
         sensitivity    = 0,
         accel_profile  = "flat",
         touchpad = {
-            natural_scroll = false,
+            natural_scroll = true,
         },
     },
 })
@@ -203,7 +205,7 @@ hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd("kitty"))
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("alacritty"))
 
 -- App Launchers & Command Hub
-hl.bind(mainMod .. " + A",         hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/runner-menu.sh"))
+hl.bind(mainMod .. " + A",         hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/runner-menu.sh"))
 hl.bind(mainMod .. " + R",         hl.dsp.exec_cmd("rofi -show run"))
 hl.bind(mainMod .. " + D",         hl.dsp.exec_cmd("rofi -show drun"))
 hl.bind(mainMod .. " + SHIFT + D", hl.dsp.exec_cmd("rofi -show window"))
@@ -220,16 +222,16 @@ hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("kitty -e yazi"))
 
 -- Browsers
 hl.bind(mainMod .. " + W",         hl.dsp.exec_cmd("firefox"))
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("brave-browser"))
+hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd("firefox --private-window"))
 
 -- Code Editors
 hl.bind(mainMod .. " + V",         hl.dsp.exec_cmd("code"))
 hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("kitty -e nvim"))
 
 -- Screenshots (rofi menu)
-hl.bind("Print",                   hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/screenshot-menu.sh"))
+hl.bind("Print",                   hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/screenshot-menu.sh"))
 hl.bind("SHIFT + Print",           hl.dsp.exec_cmd("grim - | wl-copy && notify-send 'Screenshot' 'Copied to clipboard'"))
-hl.bind(mainMod .. " + Print",     hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/screenshot-menu.sh"))
+hl.bind(mainMod .. " + Print",     hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/screenshot-menu.sh"))
 
 -- Window State & Layout
 hl.bind(mainMod .. " + F",         hl.dsp.window.float({ action = "toggle" }))
@@ -288,28 +290,25 @@ hl.bind("XF86AudioPlay",        hl.dsp.exec_cmd("playerctl play-pause"),        
 hl.bind("XF86AudioPrev",        hl.dsp.exec_cmd("playerctl previous"),                             { locked = true })
 
 -- Panel & System Shortcuts
-hl.bind(mainMod .. " + CTRL + W",  hl.dsp.exec_cmd("/home/shaheer/.config/hypr/scripts/wallpaper-menu.sh"))
-hl.bind(mainMod .. " + ALT + W",   hl.dsp.exec_cmd("/home/shaheer/.config/hypr/scripts/wallpaper-rotate.sh"))
-hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("pkill waybar; setsid waybar &; notify-send 'Waybar' 'Reloaded successfully'"))
+hl.bind(mainMod .. " + CTRL + W",  hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/wallpaper-menu.sh"))
+hl.bind(mainMod .. " + ALT + W",   hl.dsp.exec_cmd("$HOME/.config/hypr/scripts/wallpaper-rotate.sh"))
+hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("pkill -x waybar; setsid waybar >/dev/null 2>&1 & notify-send 'Waybar' 'Reloaded'"))
 
-hl.bind(mainMod .. " + Escape",    hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/power-menu.sh"))
+hl.bind(mainMod .. " + Escape",    hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/power-menu.sh"))
 hl.bind(mainMod .. " + H",         hl.dsp.exec_cmd("xdg-open http://127.0.0.1:7777"))
 hl.bind(mainMod .. " + ALT + M",   hl.dsp.exec_cmd("hyprctl dispatch exit"))
 
 -- Cognitive Velocity & Quick Modals
-hl.bind(mainMod .. " + I",         hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/capture-menu.sh"))
-hl.bind(mainMod .. " + SHIFT + I", hl.dsp.exec_cmd("kitty --class capture -e /home/shaheer/.local/bin/capture"))
-hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("kitty --class proj -e /home/shaheer/.local/bin/proj"))
-hl.bind(mainMod .. " + SHIFT + F", hl.dsp.exec_cmd("kitty --class focus -e /home/shaheer/.local/bin/focus 25"))
-hl.bind(mainMod .. " + SHIFT + K", hl.dsp.exec_cmd("kitty --class cheat -e /home/shaheer/.local/bin/cheat"))
-hl.bind(mainMod .. " + slash",     hl.dsp.exec_cmd("kitty --class cheat -e /home/shaheer/.local/bin/cheat"))
-hl.bind(mainMod .. " + ALT + L",   hl.dsp.exec_cmd("kitty --class mastery -e /home/shaheer/.local/bin/mastery connect"))
-hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd("kitty --class scratch -e /home/shaheer/.local/bin/scratch"))
-hl.bind(mainMod .. " + X",         hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/clipboard-menu.sh"))
-hl.bind(mainMod .. " + N",         hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/wifi-menu.sh"))
-hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/bluetooth-menu.sh"))
-hl.bind(mainMod .. " + SHIFT + M", hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/player-menu.sh"))
-hl.bind(mainMod .. " + EQUAL",     hl.dsp.exec_cmd("/home/shaheer/.config/rofi/scripts/brightness-menu.sh"))
+hl.bind(mainMod .. " + I",         hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/capture-menu.sh"))
+hl.bind(mainMod .. " + SHIFT + I", hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/screenshot-menu.sh"))
+hl.bind(mainMod .. " + SHIFT + F", hl.dsp.exec_cmd("notify-send -a Focus 'Focus started' '25 minutes'; systemd-run --user --on-active=1500 --collect notify-send -a Focus 'Focus done' 'Take a break'"))
+hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd("kitty --class scratch"))
+hl.bind(mainMod .. " + slash",     hl.dsp.exec_cmd("rofi -show run"))
+hl.bind(mainMod .. " + X",         hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/clipboard-menu.sh"))
+hl.bind(mainMod .. " + N",         hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/wifi-menu.sh"))
+hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/bluetooth-menu.sh"))
+hl.bind(mainMod .. " + SHIFT + M", hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/player-menu.sh"))
+hl.bind(mainMod .. " + EQUAL",     hl.dsp.exec_cmd("$HOME/.config/rofi/scripts/brightness-menu.sh"))
 
 -- Lockscreen
 hl.bind(mainMod .. " + L",         hl.dsp.exec_cmd("hyprlock"))

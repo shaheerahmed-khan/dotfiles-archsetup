@@ -213,9 +213,9 @@ windowrulev2 = workspace 2, class:^(Brave-browser)$
 windowrulev2 = workspace 3, class:^(Code)$
 
 # Panel & System Shortcuts
-bind = $mainMod ALT, W, exec, /home/shaheer/.config/hypr/scripts/wallpaper-rotate.sh
-bind = $mainMod CTRL, W, exec, /home/shaheer/.config/hypr/scripts/wallpaper-menu.sh
+bind = $mainMod ALT, W, exec, $HOME/.config/hypr/scripts/wallpaper-rotate.sh
+bind = $mainMod CTRL, W, exec, $HOME/.config/hypr/scripts/wallpaper-menu.sh
 bind = $mainMod SHIFT, R, exec, pkill waybar; setsid waybar &
-bind = $mainMod, Escape, exec, /home/shaheer/.config/waybar/scripts/power-menu.sh
+bind = $mainMod, Escape, exec, $HOME/.config/waybar/scripts/power-menu.sh
 bind = $mainMod, H, exec, xdg-open http://127.0.0.1:7777
 

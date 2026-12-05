@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-WALLPAPER_DIR="$HOME/Pictures/Wallpapers"
+WALLPAPER_DIR="$HOME/Pictures/Wallpapers/glass"
 CURRENT_LINK="$WALLPAPER_DIR/current.jpg"
 SELECTED=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f \( -iname "*.jpg" -o -iname "*.png" -o -iname "*.webp" \) -not -name "current.jpg" -printf '%f\n' | sort | rofi -dmenu -p "Mocha Wallpaper" -i -theme-str 'window {width: 360px; border-radius: 14px;}')
 
