@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Catppuccin Mocha
+Comment=Catppuccin Mocha greeter matching the hyprlock screen
+ConfigFile=theme.conf
+MainScript=Main.qml
+Type=Application
