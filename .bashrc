@@ -22,6 +22,21 @@ shopt -s histappend
 shopt -s checkwinsize
 shopt -s globstar 2>/dev/null
 
+# ── Aliases: shortcuts, never definitions ────────────────────────────────
+# Canon: ~/AI-OS/Tools/Cheatsheets/COMMAND-CANON.md
+#
+# The aliases below are conveniences. The command that exists in the real
+# world is always one backslash away — a genuine shell feature, not a trick:
+#
+#     \cat file      # real cat, not bat
+#     \ls -la        # real ls, not eza
+#     \diff a b      # real diff, not delta
+#     command cat f   # same thing, more portable
+#
+# `cat`, `ls` and `diff` are the only aliases here that shadow a different
+# program. Everything else is an addition (ll, gs, dps), so nothing is hidden.
+# Use the original when you are learning flags, writing a script, or piping.
+
 # ── File Listing ──────────────────────────────────────────
 alias ls='eza --icons --group-directories-first'
 alias ll='eza -la --icons --group-directories-first --git'

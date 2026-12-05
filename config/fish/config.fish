@@ -89,6 +89,10 @@ set -gx FZF_ALT_C_COMMAND 'fd --type d --hidden --follow --exclude .git'
 set -gx FZF_ALT_C_OPTS "--preview 'eza --tree --icons --level=2 {} 2>/dev/null | head -60'"
 
 # ── Abbreviations ─────────────────────────────────────────
+# ── Aliases: shortcuts, never definitions ────────────────────────────────
+# Canon: ~/AI-OS/Tools/Cheatsheets/COMMAND-CANON.md
+# fish abbrs expand in place, so the original is always visible in your history.
+# For the real binary behind an abbreviation:  command cat file
 abbr -a ls 'eza --icons --group-directories-first'
 abbr -a ll 'eza -la --icons --group-directories-first --git'
 abbr -a lt 'eza -T --icons --group-directories-first --level=2'
