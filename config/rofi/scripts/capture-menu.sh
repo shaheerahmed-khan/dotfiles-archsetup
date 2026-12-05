@@ -25,7 +25,7 @@ if [ ! -f "$log" ]; then
 ---
 title: Daily Log $today
 date: $today
-tags: [dailydog, practice]
+tags: [dailylog, practice]
 ---
 
 # 📅 Daily Log — $today
