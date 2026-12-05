@@ -2,10 +2,15 @@
 // Single-file theme. Colours and layout mirror the hyprlock screen so the login
 // and the lock are the same visual identity (the point the original request made).
 //
-// Verify without touching the running session:
-//   QT_QPA_PLATFORM=offscreen sddm-greeter --test-mode --theme <this dir>
+// Dependency note: this file imports QtQuick and SddmComponents ONLY. Do not add
+// `import QtQuick.Controls` — Arch ships sddm-greeter for Qt5 as well, and
+// qt5-quickcontrols2 is not installed here, so that import makes the whole theme
+// fail with "module ... is not installed, failed to load the theme". Everything
+// below is built from primitives (Rectangle/Text/MouseArea) for exactly that reason.
+//
+// Verify (from a working session):
+//   sddm-greeter --test-mode --theme <this dir>        # then grim + look at it
 import QtQuick 2.15
-import QtQuick.Controls 2.15
 import SddmComponents 2.0
 
 Rectangle {

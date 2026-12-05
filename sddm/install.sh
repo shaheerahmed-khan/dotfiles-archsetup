@@ -43,6 +43,32 @@ else
     echo "lint: qmllint not found — skipping the static check" >&2
 fi
 
+# ── 1b. Qt5 cross-check. THIS is the check that was missing.
+#
+# qmllint above is a Qt6 tool, so it cannot see a Qt5-only failure: it accepted
+# `import QtQuick.Controls 2.15` while the Qt5 greeter — which is also installed
+# here — has no Controls module (qt5-quickcontrols2 is not installed). The result
+# was a theme that linted clean and then failed at the real login screen with
+# "module ... is not installed, failed to load the theme".
+#
+# Since both greeters exist, every import must resolve in the Qt5 QML tree too.
+if [ -x /usr/bin/sddm-greeter ]; then
+    for qml in "$THEME_SRC"/*.qml; do
+        [ -e "$qml" ] || continue
+        while read -r mod; do
+            [ -n "$mod" ] || continue
+            modpath="${mod//.//}"
+            if [ ! -d "/usr/lib/qt/qml/$modpath" ]; then
+                echo "refusing to install: $(basename "$qml") imports '$mod', absent from the Qt5 QML tree." >&2
+                echo "  /usr/lib/qt/qml/$modpath does not exist, and sddm-greeter (Qt5) is installed." >&2
+                echo "  fix: drop the import, or  sudo pacman -S qt5-quickcontrols2" >&2
+                exit 1
+            fi
+        done < <(sed -n 's/^import \([A-Za-z][A-Za-z0-9._]*\).*/\1/p' "$qml")
+    done
+    echo "qt5 cross-check: ok (every import resolves under Qt5 too)"
+fi
+
 # ── 2. Reversible install
 mkdir -p "$THEME_DST" "$(dirname "$CONF")"
 cp -a "$THEME_SRC/." "$THEME_DST/"
