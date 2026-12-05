@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-WALLPAPER_DIR="$HOME/Pictures/Wallpapers"
+WALLPAPER_DIR="$HOME/Pictures/Wallpapers/glass"
 STATE_FILE="$WALLPAPER_DIR/.wallpaper-index"
 MONITOR="eDP-1"
 CURRENT_LINK="$WALLPAPER_DIR/current.jpg"

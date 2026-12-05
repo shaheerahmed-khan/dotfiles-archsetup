@@ -27,8 +27,8 @@
 	navigate-links = true
 	hunk-header-style = "omit"
 	files = true
-	file-style = "bold mauve"
-	hunk-header-decoration-style = "mauve"
+	file-style = "bold #cba6f7"
+	hunk-header-decoration-style = "#cba6f7"
 	width = 120
 [diff]
 	algorithm = histogram
@@ -74,7 +74,7 @@ Contributors = shortlog -sn
 	whitespace = fix
 [credential "https://github.com"]
 	helper = 
-	helper = !/home/shaheer/.local/bin/gh auth git-credential
+	helper = !gh auth git-credential
 [credential "https://gist.github.com"]
 	helper = 
-	helper = !/home/shaheer/.local/bin/gh auth git-credential
+	helper = !gh auth git-credential

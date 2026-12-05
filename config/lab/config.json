@@ -1,0 +1,6 @@
+{
+  "AI_OS_VAULT": "~/AI-OS",
+  "AI_HISTORY_VAULT": "~/AI History Vault",
+  "_comment": "Path overrides for the shared learning engine. Windows has its own copy at %USERPROFILE%\\.config\\lab\\config.json; the vaults resolve by name when this file is absent.",
+  "_ordering": "dotfiles-archsetup owns this machine; mySystemConfig owns the Windows side; AI-OS and AI History Vault hold the memory both boots share."
+}

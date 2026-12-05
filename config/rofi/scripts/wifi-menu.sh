@@ -62,7 +62,7 @@ fi
 if echo "$chosen" | grep -q "󰄲"; then
     opt=$(printf "Disconnect\nCancel" | rofi -dmenu -theme "$rofi_dir/wifi-menu.rasi" -p "Disconnect from $ssid?")
     if [ "$opt" = "Disconnect" ]; then
-        nmcli connection down id "$ssid" 2>/dev/null || nmcli device disconnect wlp2s0 2>/dev/null
+        nmcli connection down id "$ssid" 2>/dev/null || nmcli device disconnect wlan0 2>/dev/null
         notify-send "Wi-Fi" "Disconnected from $ssid"
     fi
     exit 0

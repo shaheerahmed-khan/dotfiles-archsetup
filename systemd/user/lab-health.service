@@ -1,0 +1,8 @@
+[Unit]
+Description=AI-OS health check (lab doctor)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/lab doctor --quiet
+# exit 1 means "there are red checks", which is information, not a service failure
+SuccessExitStatus=1

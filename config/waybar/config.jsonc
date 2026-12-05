@@ -61,7 +61,7 @@
     },
 
     "custom/cyberhub": {
-        "exec": "/home/shaheer/.config/waybar/scripts/cyberhub-status.sh",
+        "exec": "$HOME/.config/waybar/scripts/cyberhub-status.sh",
         "return-type": "json",
         "interval": 5,
         "on-click": "xdg-open http://127.0.0.1:7777",
@@ -128,10 +128,10 @@
     },
 
     "custom/weather": {
-        "exec": "/home/shaheer/.config/waybar/scripts/weather.sh",
+        "exec": "$HOME/.config/waybar/scripts/weather.sh",
         "return-type": "json",
         "interval": 900,
-        "on-click": "/home/shaheer/.config/waybar/scripts/weather.sh"
+        "on-click": "$HOME/.config/waybar/scripts/weather.sh"
     },
 
     "group/hardware": {
@@ -233,14 +233,14 @@
     },
 
     "custom/battery": {
-        "exec": "/home/shaheer/.config/waybar/scripts/battery.sh",
+        "exec": "$HOME/.config/waybar/scripts/battery.sh",
         "return-type": "json",
         "interval": 30,
         "on-click": "upower -i /org/freedesktop/UPower/devices/battery_BAT0"
     },
 
     "custom/netspeed": {
-        "exec": "/home/shaheer/.config/waybar/scripts/netspeed.sh",
+        "exec": "$HOME/.config/waybar/scripts/netspeed.sh",
         "return-type": "json",
         "interval": 2,
         "tooltip": true
@@ -252,7 +252,7 @@
     },
 
     "custom/updates": {
-        "exec": "/home/shaheer/.config/waybar/scripts/updates.sh",
+        "exec": "$HOME/.config/waybar/scripts/updates.sh",
         "return-type": "json",
         "interval": 1800,
         "on-click": "kitty -e yay -Syu",
@@ -270,7 +270,7 @@
     },
 
     "custom/notifications": {
-        "exec": "/home/shaheer/.config/waybar/scripts/notifications.sh",
+        "exec": "$HOME/.config/waybar/scripts/notifications.sh",
         "return-type": "json",
         "interval": 2,
         "on-click": "dunstctl history-pop",
@@ -282,7 +282,7 @@
         "format": "󰐥",
         "tooltip": true,
         "tooltip-format": "Power Menu\nClick for Session & Power options",
-        "on-click": "/home/shaheer/.config/waybar/scripts/power-menu.sh"
+        "on-click": "$HOME/.config/waybar/scripts/power-menu.sh"
     },
 
     "privacy": {

@@ -5,6 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "bootstrap": "node bootstrap.js",
+    "bootstrap:all": "node bootstrap.js --all",
     "dev": "node server.js"
   },
   "dependencies": {

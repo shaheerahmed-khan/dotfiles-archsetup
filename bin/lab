@@ -1,0 +1,958 @@
+#!/usr/bin/env python3
+"""
+lab - the learning engine for AI-OS.
+
+Replaces the missing capture-only loop with the half that actually builds skill:
+closed-book retrieval practice with spaced repetition, plus honest health checks.
+
+Commands
+    lab learn "<concept>" [--domain D] [--note TEXT]   capture a concept to be recalled
+    lab review [--limit N] [--domain D] [--all]        closed-book recall session
+    lab next                                           which domain to practise, and the drill
+    lab queue                                          regenerate Recall Queue.md
+    lab doctor [--quiet]                               regenerate System Health.md
+    lab render                                         sync the kernel block into CLI files
+    lab stats                                          everything in one glance
+    lab where                                          resolved paths (dual-boot check)
+    lab logs [--days N]                                recent sessions + proof check
+
+State lives in the vault so obsidian-git backs it up.
+No third-party dependencies. Python 3.8+.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import random
+import re
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path(os.path.expanduser("~"))
+
+
+def _resolve_vault(env_var: str, name: str) -> Path:
+    """Find a vault on whichever OS this is: env var, then ~/.config/lab/config.json,
+    then the usual location, so the same script runs on Arch and on Windows."""
+    for candidate in (os.environ.get(env_var), _lab_config().get(env_var)):
+        if candidate:
+            return Path(candidate).expanduser()
+    for base in (HOME / name, HOME / "Documents" / name):
+        if base.is_dir():
+            return base
+    return HOME / name
+
+
+def _lab_config() -> dict:
+    path = Path(os.environ.get("LAB_CONFIG") or (HOME / ".config" / "lab" / "config.json"))
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+VAULT = _resolve_vault("AI_OS_VAULT", "AI-OS")
+HISTORY_VAULT = _resolve_vault("AI_HISTORY_VAULT", "AI History Vault")
+SKILLS = VAULT / "02 - Skills"
+PATHS = VAULT / "01 - Learning Paths"
+LOGS = VAULT / "06 - Daily Logs"
+STATE_DIR = VAULT / "Tools" / "State"
+EVENTS = STATE_DIR / "recall" / "events.ndjson"
+LEGACY_STATE = STATE_DIR / "recall.json"
+QUEUE_DOC = VAULT / "00 - Dashboard" / "Recall Queue.md"
+HEALTH_DOC = VAULT / "00 - Dashboard" / "System Health.md"
+KERNEL = HOME / ".config" / "ai-kernel"
+KERNEL_MANIFEST = KERNEL / "manifest.json"
+KERNEL_TARGETS = [
+    HOME / ".claude" / "CLAUDE.md",
+    HOME / ".codex" / "AGENTS.md",
+    HOME / ".config" / "opencode" / "AGENTS.md",
+    HOME / ".copilot" / "instructions.md",
+    HOME / ".agy" / "AGENTS.md",
+]
+BLOCK_BEGIN = "<!-- LAB:KERNEL:BEGIN"
+BLOCK_END = "<!-- LAB:KERNEL:END -->"
+TODAY = dt.date.today()
+
+CLI_ROSTER = ["opencode", "claude", "codex", "copilot", "agy", "hermes", "freebuff", "gh", "ollama"]
+SERVICES = [
+    ("Cyber-Hub", 7777, "cyberhub  (systemctl --user start cyberpunk-hub)"),
+    ("AI-OS dashboard", 3000, "cd ~/AI-OS && ./open-dashboard.sh"),
+    ("Ollama", 11434, "systemctl --user start ollama"),
+    ("FreeLLMAPI gateway", 3001, "ai-gateway run"),
+]
+
+
+# ────────────────────────────── helpers ──────────────────────────────
+def die(msg: str, code: int = 2) -> "NoReturn":
+    print(f"lab: {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def frontmatter(text: str) -> dict:
+    m = re.match(r"^---\r?\n(.*?)\r?\n---", text, re.S)
+    if not m:
+        return {}
+    out = {}
+    for line in m.group(1).splitlines():
+        if ":" not in line or line.startswith((" ", "\t", "#")):
+            continue
+        k, v = line.split(":", 1)
+        v = v.strip().strip("'\"")
+        out[k.strip()] = v
+    return out
+
+
+# State is an append-only event log so that two operating systems can both write to it:
+# git merges line-appends with `merge=union` and never produces a conflicted JSON object.
+# Every command derives its view by replaying the log. Nothing is ever rewritten.
+def read_events() -> list[dict]:
+    if LEGACY_STATE.exists():
+        migrate_legacy()
+    if not EVENTS.exists():
+        return []
+    events = []
+    for line in EVENTS.read_text(errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue  # a half-written line from an interrupted session must not kill the queue
+    return events
+
+
+def migrate_legacy() -> None:
+    """One-way import of the old single-JSON state, then keep it as a marker."""
+    try:
+        old = json.loads(LEGACY_STATE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return
+    for c in old.get("concepts", []):
+        append_event("learn", concept=c.get("concept", ""), domain=c.get("domain", ""),
+                     note=c.get("note", ""), date=c.get("created") or TODAY.isoformat())
+    LEGACY_STATE.rename(LEGACY_STATE.with_suffix(".json.imported"))
+
+
+def append_event(kind: str, **payload) -> dict:
+    EVENTS.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"t": kind, "at": dt.datetime.now().isoformat(timespec="seconds"), **payload}
+    rec.setdefault("date", TODAY.isoformat())
+    with EVENTS.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, sort_keys=True) + "\n")
+    return rec
+
+
+def _blank(concept: str, day: str) -> dict:
+    return {
+        "concept": concept, "domain": "", "note": "", "created": day, "due": day,
+        "reps": 0, "lapses": 0, "ease": 2.5, "interval": 0, "last_grade": None,
+        "history": [],
+    }
+
+
+def load_state() -> dict:
+    concepts: dict[str, dict] = {}
+    order: list[str] = []
+    for e in read_events():
+        kind = e.get("t")
+        concept = (e.get("concept") or "").strip()
+        key = concept_key(concept)
+        if not key:
+            continue
+        if kind == "forget":
+            concepts.pop(key, None)
+            continue
+        if kind == "learn":
+            if key not in concepts:
+                concepts[key] = _blank(concept, e.get("date") or TODAY.isoformat())
+                order.append(key)
+            if e.get("note"):
+                concepts[key]["note"] = e["note"]
+            if e.get("domain"):
+                concepts[key]["domain"] = e["domain"]
+        elif kind == "update":
+            if key in concepts:
+                for field in ("note", "domain"):
+                    if e.get(field):
+                        concepts[key][field] = e[field]
+        elif kind == "review":
+            c = concepts.setdefault(key, _blank(concept, e.get("date") or TODAY.isoformat()))
+            if key not in order:
+                order.append(key)
+            c["history"].append({"date": e.get("date"), "grade": e.get("grade"),
+                                 "answer": (e.get("answer") or "")[:2000]})
+            for field in ("reps", "lapses", "ease", "interval", "last_grade", "due"):
+                if e.get(field) is not None:
+                    c[field] = e[field]
+    return {"version": 2, "concepts": [concepts[k] for k in order if k in concepts]}
+
+
+def skills() -> list[dict]:
+    rows = []
+    if not SKILLS.is_dir():
+        return rows
+    for f in sorted(SKILLS.glob("*.md")):
+        if f.name in ("Skills Index.md",):
+            continue
+        fm = frontmatter(f.read_text(errors="replace"))
+        if not fm.get("mastery_level"):
+            continue
+        try:
+            level = int(float(fm.get("mastery_level", 1)))
+        except ValueError:
+            level = 1
+        try:
+            progress = int(float(fm.get("progress", 0)))
+        except ValueError:
+            progress = 0
+        rows.append(
+            {
+                "name": f.stem,
+                "path": f,
+                "level": level,
+                "progress": progress,
+                "status": fm.get("status", ""),
+                "primary": fm.get("primary", "").lower() in ("true", "yes", "1"),
+                "drill": fm.get("next_drill", ""),
+            }
+        )
+    return rows
+
+
+def path_for(domain: str) -> Path | None:
+    """Find the learning-path note whose domain: matches."""
+    if not PATHS.is_dir():
+        return None
+    for f in PATHS.glob("*.md"):
+        if f.stem.endswith("Index"):
+            continue
+        fm = frontmatter(f.read_text(errors="replace"))
+        if fm.get("domain", "").strip().lower() == domain.strip().lower():
+            return f
+    guess = PATHS / f"{domain.split(' ')[0]} Mastery Path.md"
+    return guess if guess.exists() else None
+
+
+def first_unchecked(md: str) -> str:
+    for line in md.splitlines():
+        m = re.match(r"\s*[-*]\s\[ \]\s*(.+)", line)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def section(md: str, heading_words: tuple[str, ...]) -> str:
+    """Return the body under the first heading containing any word."""
+    lines = md.splitlines()
+    start = None
+    level = 0
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            if start is not None and line.count("#") <= level:
+                return "\n".join(lines[start:i]).strip()
+            if any(w.lower() in line.lower() for w in heading_words):
+                start, level = i + 1, line.count("#")
+    return "\n".join(lines[start:]).strip() if start is not None else ""
+
+
+def due(items: list[dict], include_future: bool = False) -> list[dict]:
+    iso = TODAY.isoformat()
+    rows = [c for c in items if include_future or c.get("due", iso) <= iso]
+    rows.sort(key=lambda c: (c.get("due", ""), -c.get("lapses", 0)))
+    return rows
+
+
+def concept_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+
+
+def find_concept(items: list[dict], needle: str) -> dict | None:
+    key = concept_key(needle)
+    exact = [c for c in items if concept_key(c["concept"]) == key]
+    if exact:
+        return exact[0]
+    partial = [c for c in items if key and key in concept_key(c["concept"])]
+    return partial[0] if len(partial) == 1 else None
+
+
+def bar(pct: int, width: int = 10) -> str:
+    filled = max(0, min(width, round(pct * width / 100)))
+    return "█" * filled + "░" * (width - filled)
+
+
+def human_date(iso: str) -> str:
+    try:
+        d = dt.date.fromisoformat(iso)
+    except ValueError:
+        return iso or "—"
+    delta = (d - TODAY).days
+    if delta < -1:
+        return f"{abs(delta)}d overdue"
+    if delta == -1:
+        return "1d overdue"
+    if delta == 0:
+        return "today"
+    if delta == 1:
+        return "tomorrow"
+    return f"in {delta}d"
+
+
+# ────────────────────────────── learn ──────────────────────────────
+def cmd_learn(args) -> int:
+    state = load_state()
+    items = state["concepts"]
+    concept = " ".join(args.concept).strip() if args.concept else ""
+    if not concept:
+        concept = input("concept to be able to explain from memory: ").strip()
+    if not concept:
+        die("no concept given")
+
+    domain = args.domain or ""
+    if not domain:
+        choices = [s["name"] for s in skills()]
+        if choices:
+            print("domain:")
+            for i, c in enumerate(choices, 1):
+                print(f"  {i}) {c}")
+            raw = input(f"pick 1-{len(choices)} (blank = none): ").strip()
+            if raw.isdigit() and 1 <= int(raw) <= len(choices):
+                domain = choices[int(raw) - 1]
+
+    note = args.note or ""
+    if not note and sys.stdin.isatty():
+        print("reference answer (what you will be shown AFTER recalling; blank line ends, "
+              "blank first line = none):")
+        buf = []
+        while True:
+            try:
+                line = input("  ")
+            except EOFError:
+                break
+            if not line.strip():
+                break
+            buf.append(line)
+        note = "\n".join(buf)
+
+    existing = find_concept(items, concept)
+    if existing:
+        append_event("update", concept=existing["concept"], note=note, domain=domain)
+        print(f"updated  «{existing['concept']}»  due {human_date(existing['due'])}")
+        return 0
+
+    append_event("learn", concept=concept, domain=domain, note=note)
+    print(f"added    «{concept}»  {('[' + domain + '] ') if domain else ''}due today")
+    print(f"         {len(items) + 1} concept(s) tracked.  run: lab review")
+    return 0
+
+
+# ────────────────────────────── review ──────────────────────────────
+def reschedule(c: dict, grade: int) -> None:
+    ease = float(c.get("ease", 2.5))
+    interval = float(c.get("interval", 0))
+    reps = int(c.get("reps", 0))
+
+    if grade == 0:
+        interval, ease = 1.0, max(1.3, ease - 0.25)
+        c["lapses"] = int(c.get("lapses", 0)) + 1
+    elif grade == 1:
+        interval = 1.0 if reps == 0 else max(2.0, round(interval * 0.6))
+        ease = max(1.3, ease - 0.1)
+    elif grade == 2:
+        interval = 1.0 if reps == 0 else max(2.0, round(interval * ease))
+    else:
+        interval = 2.0 if reps == 0 else max(3.0, round(interval * ease * 1.3))
+        ease = min(3.0, ease + 0.1)
+
+    c["ease"] = round(ease, 2)
+    c["interval"] = interval
+    c["reps"] = reps + 1
+    c["last_grade"] = grade
+    c["due"] = (TODAY + dt.timedelta(days=int(interval))).isoformat()
+
+
+def append_log(text: str) -> None:
+    LOGS.mkdir(parents=True, exist_ok=True)
+    note = LOGS / f"{TODAY.isoformat()}.md"
+    if note.exists():
+        body = note.read_text()
+        note.write_text(body.rstrip() + "\n\n" + text.strip() + "\n")
+    else:
+        note.write_text(
+            f"---\ntitle: Daily Log {TODAY.isoformat()}\ndate: {TODAY.isoformat()}\n"
+            f"tags: [dailylog, practice]\n---\n\n# 📅 Daily Log — {TODAY.isoformat()}\n\n"
+            + text.strip()
+            + "\n"
+        )
+
+
+def cmd_review(args) -> int:
+    state = load_state()
+    items = state["concepts"]
+    if not items:
+        print("no concepts tracked yet.\n  lab learn \"what is a monad\" --domain \"Fullstack Development\"")
+        return 0
+
+    pool = items
+    if args.domain:
+        pool = [c for c in pool if args.domain.lower() in c.get("domain", "").lower()]
+    queue = due(pool, include_future=args.all)
+    if not queue:
+        nxt = min(items, key=lambda c: c.get("due", ""))
+        print(f"nothing due. {len(items)} concept(s) tracked, next up {human_date(nxt['due'])}: «{nxt['concept']}»")
+        print("  lab review --all    to drill ahead anyway")
+        return 0
+
+    queue = queue[: args.limit]
+    print(f"\n  CLOSED-BOOK REVIEW — {len(queue)} concept(s)")
+    print("  Answer in your own words FIRST. No notes, no AI. Reference answer appears after.\n")
+
+    reviewed = []
+    for i, c in enumerate(queue, 1):
+        print("  " + "─" * 66)
+        print(f"  [{i}/{len(queue)}]" + (f"  [{c['domain']}]" if c.get("domain") else ""))
+        print(f"\n  ▶  {c['concept']}\n")
+        print("  type your answer, then Enter:")
+        try:
+            answer = input("     ").strip()
+        except EOFError:
+            answer = ""
+
+        if c.get("note"):
+            print("\n  reference:")
+            for line in c["note"].splitlines():
+                print(f"     {line}")
+
+        grading = True
+        while grading:
+            try:
+                raw = input("\n  grade  0 forgot · 1 shaky · 2 ok · 3 solid   (s=skip q=quit) > ").strip().lower()
+            except EOFError:
+                print()
+                raw = "q"
+            if raw == "q":
+                cmd_queue(args)
+                return 0
+            if raw == "s":
+                break
+            if raw in ("0", "1", "2", "3"):
+                g = int(raw)
+                reschedule(c, g)
+                append_event(
+                    "review", concept=c["concept"], grade=g, answer=answer,
+                    reps=c["reps"], lapses=c["lapses"], ease=c["ease"],
+                    interval=c["interval"], last_grade=g, due=c["due"],
+                    domain=c.get("domain", ""),
+                )
+                reviewed.append((c["concept"], g, c["due"], c["interval"]))
+                print(f"  → next in {int(c['interval'])}d ({human_date(c['due'])})")
+                grading = False
+            else:
+                print("  enter 0-3, or s / q")
+        print()
+
+    if reviewed:
+        avg = sum(r[1] for r in reviewed) / len(reviewed)
+        lines = [f"## 🧠 Recall — {len(reviewed)} concept(s), avg grade {avg:.1f}/3", ""]
+        for concept, g, nd, iv in reviewed:
+            lines.append(f"- **{concept}** — grade {g}/3 → next in {int(iv)}d ({nd})")
+        append_log("\n".join(lines))
+        print("  " + "─" * 66)
+        print(f"  {len(reviewed)} graded, avg {avg:.1f}/3 — logged to 06 - Daily Logs/{TODAY.isoformat()}.md")
+    cmd_queue(args)
+    return 0
+
+
+# ────────────────────────────── next ──────────────────────────────
+def cmd_next(args) -> int:
+    rows = skills()
+    if not rows:
+        print("no skills found")
+        return 1
+    live = [s for s in rows if s["status"].lower() != "dormant"] or rows
+    primaries = [s for s in live if s["primary"] and s["progress"] < 100]
+    if primaries:
+        target = primaries[0]
+        why = "primary focus"
+    else:
+        target = min(live, key=lambda s: (s["progress"], s["level"]))
+        why = "furthest from the next band"
+
+    p = path_for(target["name"])
+    drill = ""
+    if p and p.exists():
+        drill = first_unchecked(p.read_text(errors="replace"))
+    drill = drill or target.get("drill") or "pick the next unchecked item in the learning path"
+
+    nxt_level = min(6, target["level"] + 1)
+    print(f"\n  practise → {target['name']}   L{target['level']} · {target['progress']}%")
+    print(f"             {bar(target['progress'])}   ({why})")
+    print(f"\n  drill     {drill}")
+    if p:
+        print(f"  path      {p.relative_to(VAULT)}")
+    print("\n  then      lab review        (retrieve what you already know)")
+    print("            lab learn \"<new concept>\" --domain \"%s\"\n" % target["name"])
+    return 0
+
+
+# ────────────────────────────── queue doc ──────────────────────────────
+def cmd_queue(args) -> int:
+    state = load_state()
+    items = state["concepts"]
+    d = due(items)
+    future = [c for c in items if c not in d]
+    future.sort(key=lambda c: c.get("due", ""))
+
+    out = [
+        "---",
+        "tags: [dashboard, recall, generated]",
+        "cssclass: recall-queue",
+        "---",
+        "",
+        "# 📚 Recall Queue",
+        "",
+        "> [!info] Generated by `lab` — do not hand-edit",
+        "> `lab learn \"<concept>\" --domain <domain>` captures a concept. `lab review` works the queue.",
+        "> `lab next` picks the domain you should practise. "
+        f"Last build: {dt.datetime.now().isoformat(timespec='seconds')}",
+        "",
+        f"## Due now — {len(d)}",
+        "",
+    ]
+    if d:
+        out += ["| Concept | Domain | Due | Reps | Lapses |", "| --- | --- | --- | --- | --- |"]
+        for c in d[:40]:
+            out.append(
+                f"| {c['concept']} | {c.get('domain') or '—'} | {human_date(c['due'])} "
+                f"| {c.get('reps', 0)} | {c.get('lapses', 0)} |"
+            )
+    else:
+        out.append("_Nothing due. `lab learn \"<concept>\"` to add the next one._")
+
+    out += ["", "## Upcoming", ""]
+    if future:
+        out += ["| Concept | Domain | Due | Reps |", "| --- | --- | --- | --- |"]
+        for c in future[:20]:
+            out.append(
+                f"| {c['concept']} | {c.get('domain') or '—'} | {human_date(c['due'])} | {c.get('reps', 0)} |"
+            )
+    else:
+        out.append("_Queue empty._")
+
+    out += ["", "## Practise next", ""]
+    rows = [s for s in skills() if s["status"].lower() != "dormant"]
+    rows.sort(key=lambda s: (-int(s["primary"]), s["progress"]))
+    if rows:
+        for s in rows[:3]:
+            tag = " · primary" if s["primary"] else ""
+            out.append(f"- **{s['name']}** — L{s['level']} · {s['progress']}%{tag}")
+            p = path_for(s["name"])
+            drill = first_unchecked(p.read_text(errors="replace")) if p and p.exists() else ""
+            if drill:
+                out.append(f"  - drill: {drill}")
+    else:
+        out.append("_No active domains._")
+
+    mastered = [c for c in items if c.get("reps", 0) >= 3 and c.get("last_grade", 0) >= 2]
+    out += [
+        "",
+        "## Totals",
+        "",
+        f"- Concepts tracked: **{len(items)}**",
+        f"- Due now: **{len(d)}**",
+        f"- Solid (3+ reps, last grade ≥2): **{len(mastered)}**",
+        f"- Domains with recall items: **{len({c.get('domain') for c in items if c.get('domain')})}**",
+        "",
+    ]
+    QUEUE_DOC.parent.mkdir(parents=True, exist_ok=True)
+    QUEUE_DOC.write_text("\n".join(out))
+    if not getattr(args, "quiet", False):
+        print(f"queue → {QUEUE_DOC.relative_to(VAULT)}  ({len(d)} due / {len(items)} tracked)")
+    return 0
+
+
+def cmd_forget(args) -> int:
+    state = load_state()
+    target = find_concept(state["concepts"], " ".join(args.concept))
+    if not target:
+        die("no such concept")
+    append_event("forget", concept=target["concept"])
+    print(f"forgot   «{target['concept']}»")
+    return 0
+
+
+# ────────────────────────────── sync ──────────────────────────────
+def _git(repo: Path, *cmd: str) -> tuple[int, str]:
+    p = subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True, text=True, timeout=120)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def cmd_sync(args) -> int:
+    """Carry the shared memory between the Windows boot and this one.
+
+    Append-only state means a rebase can always be resolved; if it cannot, the
+    rebase is aborted and a notice is written instead of a half-merged vault.
+    """
+    host = os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", "host")
+    stamp = dt.datetime.now().isoformat(timespec="seconds")
+    rc_all = 0
+    for repo in (VAULT, HISTORY_VAULT):
+        if not (repo / ".git").exists():
+            print(f"  {repo.name:<22} not a git repo — skipped")
+            continue
+        rc, out = _git(repo, "pull", "--rebase", "--autostash", "--quiet")
+        if rc != 0:
+            _git(repo, "rebase", "--abort")
+            notice = repo / "SYNC-CONFLICT.md"
+            notice.write_text(
+                f"# Sync conflict — {stamp}\n\n"
+                f"`lab sync` could not fast-forward this vault automatically.\n\n"
+                f"```\n{out[:2000]}\n```\n\n"
+                "Resolve by hand: `git -C \"%s\" status`, fix the listed files, then `lab sync`.\n" % repo
+            )
+            print(f"  {repo.name:<22} CONFLICT → see {notice.name}")
+            rc_all = 1
+            continue
+        _, dirty = _git(repo, "status", "--porcelain")
+        n = len([l for l in dirty.splitlines() if l.strip()])
+        if n:
+            _git(repo, "add", "-A")
+            rc, out = _git(repo, "commit", "-q", "-m", f"vault: autosync {host} {stamp}")
+            if rc != 0:
+                print(f"  {repo.name:<22} commit failed: {out[:120]}")
+                rc_all = 1
+                continue
+        rc, out = _git(repo, "push", "--quiet")
+        if rc != 0 :
+            print(f"  {repo.name:<22} {n} change(s) committed, push failed: {out.splitlines()[-1][:90] if out else ''}")
+            rc_all = 1
+        else:
+            print(f"  {repo.name:<22} in sync ({n} change(s) pushed)")
+    return rc_all
+
+
+# ────────────────────────────── kernel render ──────────────────────────────
+def kernel_block() -> str:
+    rows = [s for s in skills() if s["status"].lower() != "dormant"]
+    rows.sort(key=lambda s: (-int(s["primary"]), -s["level"], -s["progress"]))
+    state = load_state()
+    pending = len(due(state["concepts"]))
+    lines = [
+        f"{BLOCK_BEGIN} — generated by `lab render`, do not edit by hand",
+        "## Learning state (live)",
+        "",
+        f"Host: {os.uname().nodename} · vault `~/AI-OS` · memory vault `~/AI History Vault`",
+        f"Recall: **{pending} concept(s) due** — work the queue with `lab review`.",
+        "",
+        "| Domain | Level | Progress |",
+        "| --- | --- | --- |",
+    ]
+    for s in rows[:6]:
+        lines.append(f"| {s['name']}{' (primary)' if s['primary'] else ''} | L{s['level']} | {s['progress']}% |")
+    if len(rows) > 6:
+        lines.append(f"| _+{len(rows) - 6} more_ | | |")
+    lines += [
+        "",
+        "Rules for agents: do not hand-edit `Recall Queue.md` or `System Health.md`. "
+        "When you teach a concept, end by telling the user to run "
+        "`lab learn \"<concept>\" --domain \"<domain>\"`. Prefer quizzing the user over "
+        "writing the answer for them.",
+        BLOCK_END,
+    ]
+    return "\n".join(lines)
+
+
+def cmd_render(args) -> int:
+    block = kernel_block()
+    KERNEL.mkdir(parents=True, exist_ok=True)
+    (KERNEL / "block.md").write_text(block + "\n")
+    manifest = {}
+    written, skipped = [], []
+    for target in KERNEL_TARGETS:
+        if not target.exists():
+            if target.parent.is_dir():
+                # The CLI is installed but has no instruction file yet — seed one.
+                target.write_text(f"# {target.parent.name} — agent instructions\n")
+            else:
+                skipped.append(str(target))
+                continue
+        text = target.read_text(errors="replace")
+        if BLOCK_BEGIN in text and BLOCK_END in text:
+            new = re.sub(
+                re.escape(BLOCK_BEGIN) + r".*?" + re.escape(BLOCK_END),
+                lambda _: block,
+                text,
+                flags=re.S,
+            )
+        else:
+            new = text.rstrip() + "\n\n" + block + "\n"
+        target.write_text(new)
+        written.append(str(target))
+        manifest[str(target)] = __import__("hashlib").sha256(block.encode()).hexdigest()[:16]
+    KERNEL_MANIFEST.write_text(json.dumps({"block_sha": __import__("hashlib").sha256(block.encode()).hexdigest()[:16], "targets": manifest}, indent=2))
+    print(f"kernel block → {KERNEL / 'block.md'}")
+    for w in written:
+        print(f"  rendered  {w}")
+    if skipped:
+        print(f"  skipped {len(skipped)} missing target(s): {', '.join(Path(s).name for s in skipped)}")
+        print("  (that is expected when a CLI is not installed on this host)")
+    return 0
+
+
+# ────────────────────────────── doctor ──────────────────────────────
+def tcp(port: int, host: str = "127.0.0.1", timeout: float = 0.35) -> bool:
+    with socket.socket() as s:
+        s.settimeout(timeout)
+        return s.connect_ex((host, port)) == 0
+
+
+def git_state(repo: Path) -> tuple[str, int]:
+    if not (repo / ".git").exists():
+        return ("not a repo", 0)
+    try:
+        last = subprocess.run(
+            ["git", "-C", str(repo), "log", "-1", "--format=%cs"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain"],
+            capture_output=True, text=True, timeout=15,
+        ).stdout.count("\n")
+        return (last or "no commits", dirty)
+    except Exception as exc:  # noqa: BLE001
+        return (f"error: {exc.__class__.__name__}", 0)
+
+
+def cmd_doctor(args) -> int:
+    checks: list[tuple[str, str, str, str]] = []  # (icon, name, detail, fix)
+    red = amber = 0
+
+    for name, port, fix in SERVICES:
+        up = tcp(port)
+        # Down is not broken: every one of these is opt-in on demand. Only a service
+        # that is supposed to be resident would deserve red.
+        checks.append(("🟢" if up else "🟡",
+                       name, f"listening on :{port}" if up else f"idle — on demand (:{port} down)",
+                       "" if up else fix))
+
+    installed = [c for c in CLI_ROSTER if subprocess.run(["bash", "-lc", f"command -v {c}"], capture_output=True).returncode == 0]
+    missing = [c for c in CLI_ROSTER if c not in installed]
+    checks.append(("🟢" if len(installed) > 1 else "🟡", "AI CLIs on this host",
+                   f"{len(installed)}/{len(CLI_ROSTER)} resolve: {', '.join(installed)}",
+                   "" if not missing else f"missing: {', '.join(missing)} — do not cite them as available"))
+
+    hooks = HISTORY_VAULT / "09 - Tools" / "Scripts" / "hooks"
+    hcount = len(list(hooks.glob("*.sh"))) + len(list(hooks.glob("*.ps1"))) if hooks.is_dir() else 0
+    checks.append(("🟢" if hcount else "🔴", "Hook launcher", f"{hcount} hook file(s) present", "" if hcount else "restore the hooks directory"))
+
+    state = load_state()
+    d = due(state["concepts"])
+    checks.append(("🟢" if d else "🟡", "Recall queue",
+                   f"{len(d)} due / {len(state['concepts'])} tracked",
+                   "" if d or state["concepts"] else "lab learn \"<concept>\" --domain \"<domain>\""))
+
+    block = kernel_block() if KERNEL.exists() or KERNEL_TARGETS else ""
+    drift = []
+    if KERNEL_MANIFEST.exists():
+        man = json.loads(KERNEL_MANIFEST.read_text())
+        cur = __import__("hashlib").sha256(block.encode()).hexdigest()[:16]
+        if man.get("block_sha") != cur:
+            drift.append("state changed since last render")
+        for target, sha in man.get("targets", {}).items():
+            t = Path(target)
+            if not t.exists():
+                drift.append(f"{t.name} missing")
+            elif sha == cur and block and BLOCK_BEGIN not in t.read_text(errors="replace"):
+                drift.append(f"{t.name} has no block")
+    else:
+        drift.append("never rendered")
+    checks.append(("🟢" if not drift else "🟡", "Kernel drift",
+                   "in sync" if not drift else f"{len(drift)}: {', '.join(drift[:3])}",
+                   "" if not drift else "lab render"))
+
+    for label, repo in (("AI-OS sync", VAULT), ("History Vault sync", HISTORY_VAULT)):
+        last, dirty = git_state(repo)
+        checks.append(("🟢" if last.startswith(TODAY.isoformat()) or dirty == 0 else "🟡",
+                       label, f"last commit {last} · {dirty} uncommitted",
+                       "" if dirty == 0 else "open Obsidian (obsidian-git autosaves)"))
+
+    st = os.statvfs(str(HOME))
+    free_gb = st.f_bavail * st.f_frsize / 1e9
+    checks.append(("🟢" if free_gb > 20 else "🟡", "Disk", f"{free_gb:.0f} GB free", "" if free_gb > 20 else "clean caches"))
+
+    for icon, *_ in checks:
+        red += icon == "🔴"
+        amber += icon == "🟡"
+
+    rows = [
+        "---", "tags: [dashboard, health, generated]", "cssclass: system-health", "---", "",
+        "# 🩺 System Health", "",
+        "> [!info] Generated by `lab doctor` — do not hand-edit",
+        f"> Polled {dt.datetime.now().isoformat(timespec='seconds')}. "
+        "`lab-health.timer` re-runs this every 10 minutes and raises a desktop toast only when a service *changes* state.",
+        "",
+        "| | Check | Detail | Fix |", "| --- | --- | --- | --- |",
+    ]
+    for icon, name, detail, fix in checks:
+        rows.append(f"| {icon} | {name} | {detail} | {fix} |")
+    rows += ["", f"**{red} red · {amber} amber · {len(checks) - red - amber} green**", ""]
+    HEALTH_DOC.write_text("\n".join(rows))
+
+    prev = KERNEL / "last-health.json"
+    signature = {name: icon for icon, name, *_ in checks}
+    changed = []
+    if prev.exists():
+        try:
+            old = json.loads(prev.read_text())
+            changed = [k for k, v in signature.items() if old.get(k) and old[k] != v]
+        except json.JSONDecodeError:
+            pass
+    prev.parent.mkdir(parents=True, exist_ok=True)
+    prev.write_text(json.dumps(signature, indent=2))
+
+    quiet = getattr(args, "quiet", False)
+    if not quiet:
+        print(f"  {red} red · {amber} amber\n")
+        for icon, name, detail, fix in checks:
+            print(f"  {icon} {name:<20} {detail}" + (f"\n     → {fix}" if fix else ""))
+        print(f"\n  health → {HEALTH_DOC.relative_to(VAULT)}")
+    if changed and subprocess.run(["bash", "-lc", "command -v dunstify"], capture_output=True).returncode == 0:
+        subprocess.run(
+            ["dunstify", "-a", "lab", "-u", "normal", "AI-OS state changed",
+             "; ".join(f"{k}: {signature[k]}" for k in changed)],
+            capture_output=True,
+        )
+    return 1 if red else 0
+
+
+# ────────────────────────────── where ──────────────────────────────
+def cmd_where(args) -> int:
+    print(f"  vault    {VAULT}")
+    print(f"  history  {HISTORY_VAULT}")
+    print(f"  events   {EVENTS}")
+    print(f"  config   {Path(os.environ.get('LAB_CONFIG') or (HOME / '.config' / 'lab' / 'config.json'))}")
+    return 0
+
+
+# ────────────────────────────── stats / logs ──────────────────────────────
+def cmd_stats(args) -> int:
+    state = load_state()
+    items = state["concepts"]
+    d = due(items)
+    solid = [c for c in items if c.get("reps", 0) >= 3 and c.get("last_grade", 0) >= 2]
+    reviews = sum(len(c.get("history", [])) for c in items)
+    print(f"\n  concepts {len(items)} · due {len(d)} · solid {len(solid)} · reviews logged {reviews}\n")
+    if items:
+        print("  " + f"{'concept':<40} {'domain':<24} {'reps':>4} {'next':>12}")
+        for c in sorted(items, key=lambda c: c.get("due", ""))[:15]:
+            print(f"  {c['concept'][:40]:<40} {(c.get('domain') or '—')[:24]:<24} "
+                  f"{c.get('reps', 0):>4} {human_date(c['due']):>12}")
+    print()
+    rows = skills()
+    print("  " + f"{'domain':<28} {'level':>5} {'progress':<14} status")
+    for s in sorted(rows, key=lambda s: (-int(s["primary"]), s["progress"])):
+        print(f"  {s['name'][:28]:<28} {'L' + str(s['level']):>5} {bar(s['progress']):<14} "
+              f"{s['status']}{'  ← primary' if s['primary'] else ''}")
+    print()
+    return 0
+
+
+def cmd_logs(args) -> int:
+    if not LOGS.is_dir():
+        print("no logs directory")
+        return 1
+    cutoff = TODAY - dt.timedelta(days=args.days)
+    files = sorted([f for f in LOGS.glob("*.md")], key=lambda f: f.stem, reverse=True)
+    shown = 0
+    print(f"\n  last {args.days} days — a session without an artifact or a retrieval note is not evidence\n")
+    for f in files:
+        m = re.match(r"(\d{4}-\d{2}-\d{2})", f.stem)
+        if not m:
+            continue
+        try:
+            day = dt.date.fromisoformat(m.group(1))
+        except ValueError:
+            continue
+        if day < cutoff:
+            continue
+        text = f.read_text(errors="replace")
+        has_artifact = bool(re.search(r"artifact|shipped|built|repo|commit|http", text, re.I))
+        has_recall = bool(re.search(r"recall|from memory|explain|lesson|learned", text, re.I))
+        mark = "✅" if has_artifact and has_recall else "⚠️ " if (has_artifact or has_recall) else "❌"
+        print(f"  {mark} {m.group(1)}  {f.name}  ({len(text.splitlines())} lines)")
+        shown += 1
+    if not shown:
+        print("  nothing logged in this window")
+    print("\n  ✅ artifact + retrieval   ⚠️ one of the two   ❌ neither\n")
+    return 0
+
+
+# ────────────────────────────── main ──────────────────────────────
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("learn", help="capture a concept to be recalled")
+    p.add_argument("concept", nargs="*")
+    p.add_argument("--domain", default="")
+    p.add_argument("--note", default="")
+    p.set_defaults(func=cmd_learn)
+
+    p = sub.add_parser("review", help="closed-book retrieval session")
+    p.add_argument("--limit", type=int, default=10)
+    p.add_argument("--domain", default="")
+    p.add_argument("--all", action="store_true", help="drill ahead of schedule")
+    p.set_defaults(func=cmd_review, quiet=True)
+
+    p = sub.add_parser("next", help="what to practise")
+    p.set_defaults(func=cmd_next)
+
+    p = sub.add_parser("queue", help="regenerate Recall Queue.md")
+    p.add_argument("--quiet", action="store_true")
+    p.set_defaults(func=cmd_queue)
+
+    p = sub.add_parser("doctor", help="regenerate System Health.md")
+    p.add_argument("--quiet", action="store_true")
+    p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("render", help="sync kernel block into CLI instruction files")
+    p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("where", help="show resolved paths (dual-boot sanity check)")
+    p.set_defaults(func=cmd_where)
+
+    p = sub.add_parser("stats", help="one-glance summary")
+    p.set_defaults(func=cmd_stats)
+
+    p = sub.add_parser("forget", help="drop a concept from the queue")
+    p.add_argument("concept", nargs="+")
+    p.set_defaults(func=cmd_forget)
+
+    p = sub.add_parser("sync", help="pull/commit/push both vaults (dual-boot memory transport)")
+    p.set_defaults(func=cmd_sync)
+
+    p = sub.add_parser("logs", help="recent practice logs + proof check")
+    p.add_argument("--days", type=int, default=14)
+    p.set_defaults(func=cmd_logs)
+
+    args = ap.parse_args(argv)
+    if not getattr(args, "func", None):
+        ap.print_help()
+        return 0
+    if not VAULT.is_dir():
+        die(f"vault not found at {VAULT}")
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        print("\ninterrupted")
+        raise SystemExit(130)

@@ -7,7 +7,9 @@
 
 # ── fnm (Fast Node Manager) ───────────────────────────────
 export PATH="$HOME/.local/share/fnm:$PATH"
-eval "$(fnm env)"
+if command -v fnm >/dev/null 2>&1; then
+  eval "$(fnm env)"
+fi
 
 # ── PATH ──────────────────────────────────────────────────
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
@@ -82,6 +84,7 @@ alias nrb='npm run build'
 alias nrt='npm run test'
 
 # ── Docker ────────────────────────────────────────────────
+if command -v docker >/dev/null 2>&1; then
 alias d='docker'
 alias dc='docker compose'
 alias dps='docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
@@ -92,6 +95,7 @@ alias dlog='docker logs -f'
 alias dprune='docker system prune -af'
 alias dup='docker compose up -d'
 alias ddown='docker compose down'
+fi
 
 # ── Tools ─────────────────────────────────────────────────
 alias lg='lazygit'
@@ -103,12 +107,14 @@ alias reload='source ~/.bashrc && echo "Bash config reloaded!"'
 
 # ── Python / uv ───────────────────────────────────────────
 alias py='python3'
-alias pip='uv pip'
-alias venv='uv venv'
 alias avenv='source .venv/bin/activate'
-alias uvinit='uv init'
-alias uvadd='uv add'
-alias uvsync='uv sync'
+if command -v uv >/dev/null 2>&1; then
+  alias pip='uv pip'
+  alias venv='uv venv'
+  alias uvinit='uv init'
+  alias uvadd='uv add'
+  alias uvsync='uv sync'
+fi
 
 # ── Functions ─────────────────────────────────────────────
 mkcd() { mkdir -p "$1" && cd "$1"; }
@@ -120,11 +126,11 @@ extract() {
       *.tar.gz)  tar xzf "$1" ;;
       *.tar.xz)  tar xJf "$1" ;;
       *.bz2)     bunzip2 "$1" ;;
-      *.rar)     unrar x "$1" ;;
+      *.rar)     bsdtar -xf "$1" ;;
       *.gz)      gunzip "$1" ;;
       *.tar)     tar xf "$1" ;;
-      *.zip)     unzip "$1" ;;
-      *.7z)      7z x "$1" ;;
+      *.zip)     unzip "$1" 2>/dev/null || bsdtar -xf "$1" ;;
+      *.7z)      bsdtar -xf "$1" ;;
       *)         echo "'$1' cannot be extracted" ;;
     esac
   else
@@ -156,23 +162,9 @@ export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
 export FZF_CTRL_T_OPTS="--preview 'bat --color=always --style=numbers --line-range=:200 {}'"
 
 # ── Starship & Zoxide ────────────────────────────────────
-eval "$(starship init bash)"
-eval "$(zoxide init bash)"
+command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
+command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init bash)"
 
-alias keys="sys-manual"
-alias health="sys-health"
-alias clean="sys-clean"
-alias runner="~/.local/bin/runner"
-alias menu="~/.local/bin/runner"
-alias os="~/.local/bin/runner"
-alias scratch="~/.local/bin/scratch"
-alias note="~/.local/bin/scratch"
-alias cap="capture"
-alias drill="mastery drill"
-alias model="think"
-alias flow="focus"
-alias pj="proj"
-alias ref="cheat"
 alias ports="ss -tulpn"
 alias myip="curl -s https://ipinfo.io/json | bat -l json"
 alias bench="python3 -c 'import time; t0=time.time(); sum(i*i for i in range(20000000)); print(f\"CPU Compute: {time.time()-t0:.3f}s\")'"
