@@ -268,7 +268,7 @@ require("lazy").setup({
     config = function()
       require("nvim-treesitter.configs").setup({
         ensure_installed = {
-          "bash", "c", "css", "dockerfile", "go", "html",
+          "bash", "c", "cpp", "css", "dockerfile", "go", "html",
           "javascript", "json", "lua", "markdown", "markdown_inline",
           "python", "rust", "toml", "tsx", "typescript", "vim",
           "vimdoc", "yaml", "regex", "sql",
@@ -325,7 +325,7 @@ require("lazy").setup({
         opts = {
           ensure_installed = {
             "ts_ls", "pyright", "rust_analyzer", "gopls",
-            "html", "cssls", "jsonls", "yamlls",
+            "clangd", "html", "cssls", "jsonls", "yamlls",
             "bashls", "dockerls", "lua_ls",
           },
           automatic_installation = true,
@@ -367,6 +367,7 @@ require("lazy").setup({
         pyright = {},
         rust_analyzer = {},
         gopls = {},
+        clangd = {},
         html = {},
         cssls = {},
         jsonls = {},
@@ -512,6 +513,19 @@ require("lazy").setup({
         end,
       })
     end,
+  },
+
+  {
+    "akinsho/bufferline.nvim",
+    version = "*",
+    dependencies = { "nvim-tree/nvim-web-devicons" },
+    opts = {
+      options = {
+        diagnostics = "nvim_lsp",
+        separator_style = "slant",
+        show_close_icon = false,
+      },
+    },
   },
 
   -- ── Statusline ─────────────────────────────────────────
@@ -718,6 +732,72 @@ require("lazy").setup({
         lsp = { auto_attach = true },
         icons = { "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "" },
       })
+    end,
+  },
+
+  -- ── Debugging (DAP) ───────────────────────────────────
+  {
+    "mfussenegger/nvim-dap",
+    dependencies = {
+      "rcarriga/nvim-dap-ui",
+      "nvim-neotest/nvim-nio",
+      "theHamsta/nvim-dap-virtual-text",
+    },
+    keys = {
+      { "<leader>db", function() require("dap").toggle_breakpoint() end, desc = "DAP: toggle breakpoint" },
+      { "<leader>dB", function() require("dap").set_breakpoint(vim.fn.input("Breakpoint condition: ")) end, desc = "DAP: conditional breakpoint" },
+      { "<leader>dc", function() require("dap").continue() end, desc = "DAP: continue / start" },
+      { "<leader>di", function() require("dap").step_into() end, desc = "DAP: step into" },
+      { "<leader>do", function() require("dap").step_over() end, desc = "DAP: step over" },
+      { "<leader>dO", function() require("dap").step_out() end, desc = "DAP: step out" },
+      { "<leader>dt", function() require("dap").terminate() end, desc = "DAP: terminate" },
+      { "<leader>dr", function() require("dap").restart() end, desc = "DAP: restart" },
+      { "<leader>dR", function() require("dap").run_last() end, desc = "DAP: run last" },
+      { "<leader>du", function() require("dapui").toggle() end, desc = "DAP: toggle UI" },
+      { "<leader>de", function() require("dapui").eval() end, mode = { "n", "v" }, desc = "DAP: eval expression" },
+    },
+    config = function()
+      local dap = require("dap")
+      local dapui = require("dapui")
+
+      vim.fn.sign_define("DapBreakpoint", { text = "●", texthl = "DiagnosticError" })
+      vim.fn.sign_define("DapBreakpointCondition", { text = "◆", texthl = "DiagnosticWarn" })
+      vim.fn.sign_define("DapStopped", { text = "▶", texthl = "DiagnosticInfo", linehl = "Visual" })
+
+      dap.adapters.lldb = {
+        type = "executable",
+        command = "lldb-dap",
+        name = "lldb-dap",
+      }
+
+      local function pick_program()
+        local default = vim.fn.getcwd() .. "/vice-project-doom"
+        if vim.fn.executable(default) == 1 then return default end
+        return vim.fn.input("Path to executable: ", vim.fn.getcwd() .. "/", "file")
+      end
+
+      dap.configurations.cpp = {
+        {
+          name = "Launch (lldb-dap)",
+          type = "lldb",
+          request = "launch",
+          program = pick_program,
+          cwd = "${workspaceFolder}",
+          stopOnEntry = true,
+          runInTerminal = false,
+          args = {},
+          env = { DISPLAY = vim.env.DISPLAY, WAYLAND_DISPLAY = vim.env.WAYLAND_DISPLAY },
+        },
+      }
+      dap.configurations.c = dap.configurations.cpp
+      dap.configurations.rust = dap.configurations.cpp
+
+      dapui.setup()
+      require("nvim-dap-virtual-text").setup({ commented = true })
+
+      dap.listeners.after.event_initialized["dapui_config"] = function() dapui.open() end
+      dap.listeners.before.event_terminated["dapui_config"] = function() dapui.close() end
+      dap.listeners.before.event_exited["dapui_config"] = function() dapui.close() end
     end,
   },
 }, {

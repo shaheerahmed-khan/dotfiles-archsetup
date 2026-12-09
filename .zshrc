@@ -237,7 +237,7 @@ alias dpa='docker ps -a'
 alias di='docker images'
 alias dex='docker exec -it'
 alias dlog='docker logs -f'
-alias dprune='docker system prune -af'
+alias dprune='docker system prune -a'
 alias dvol='docker volume ls'
 alias dnet='docker network ls'
 alias dup='docker compose up -d'
@@ -307,13 +307,13 @@ fdir() { find . -type d -iname "*$1*" 2>/dev/null }
 bak()  { cp "$1"{,.bak-$(date +%Y%m%d-%H%M%S)} }
 usage(){ du -sh * 2>/dev/null | sort -rh | head -20 }
 gcmall(){ git add --all && git commit -m "$1" }
-dclean(){ docker system prune -af && docker volume prune -f }
+dclean(){ docker system prune -a && docker volume prune }
 
 fkill() {
   local pid
   pid=$(ps -ef | sed 1d | fzf -m --reverse --header='Select process(es) to kill' | awk '{print $2}')
   if [ -n "$pid" ]; then
-    echo "$pid" | xargs -r kill -${1:-9} && echo "Killed: $pid"
+    echo "$pid" | xargs -r kill -${1:-15} && echo "Killed: $pid"
   fi
 }
 
@@ -340,10 +340,9 @@ path_add() {
   fi
 }
 path_add "$HOME/.local/bin"
-path_add "$HOME/.npm-global/bin"
 path_add "$HOME/.cargo/bin"
 path_add "$HOME/go/bin"
-path_add "$HOME/.local/share/fnm"
+path_add "$HOME/.local/share/pnpm/bin"
 
 # ── Environment ───────────────────────────────────────────
 export EDITOR='nvim'
@@ -352,7 +351,6 @@ export PAGER='less'
 export LESS='-R -F -X -i -M'
 export MANPAGER='sh -c "col -bx | bat -l man -p"'
 export LANG=en_US.UTF-8
-export LC_ALL=en_US.UTF-8
 export TMPDIR=/tmp
 export GPG_TTY=$(tty 2>/dev/null || echo)
 export STARSHIP_CONFIG="$HOME/.config/starship.toml"

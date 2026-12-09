@@ -15,7 +15,7 @@ pacman -S --needed --noconfirm \
     networkmanager wpa_supplicant network-manager-applet \
     systemd-resolvconf \
     waybar rofi dunst hyprlock hyprpaper hypridle hyprpolkitagent \
-    wl-clipboard cliphist grim slurp swappy imv \
+    wl-clipboard cliphist grim slurp swappy imv gvfs \
     brightnessctl upower playerctl pavucontrol \
     papirus-icon-theme qt6ct kvantum polkit-gnome blueman \
     kitty alacritty neovim tmux \
@@ -59,6 +59,7 @@ udevadm trigger --subsystem-match=block || true
 echo "[4/8] Enabling system services"
 systemctl enable --now bluetooth cups seatd tuned earlyoom ananicy-cpp irqbalance || true
 systemctl enable --now pkgfile-update.timer || true
+systemctl enable --now paccache.timer || true
 systemctl enable fstrim.timer || true
 systemctl disable NetworkManager-wait-online.service 2>/dev/null || true
 
