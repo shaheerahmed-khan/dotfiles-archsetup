@@ -54,6 +54,7 @@ gptfdisk
 gradle
 grim
 grub
+gvfs
 hashcat
 helm
 htop

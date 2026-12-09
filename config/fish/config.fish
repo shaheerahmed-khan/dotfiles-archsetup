@@ -11,12 +11,11 @@ set -gx PAGER less
 set -gx LESS '-R -F -X -i -M'
 set -gx MANPAGER 'sh -c "col -bx | bat -l man -p"'
 set -gx LANG en_US.UTF-8
-set -gx LC_ALL en_US.UTF-8
 set -gx STARSHIP_CONFIG "$HOME/.config/starship.toml"
 set -gx UV_CACHE_DIR "$HOME/.cache/uv"
 
 # ── PATH ──────────────────────────────────────────────────
-fish_add_path -g ~/.local/bin ~/.npm-global/bin ~/.cargo/bin ~/go/bin ~/.local/share/fnm
+fish_add_path -g ~/.local/bin ~/.cargo/bin ~/go/bin ~/.local/share/pnpm/bin
 
 # ── Catppuccin Mocha palette ──────────────────────────────
 set -g fish_color_normal cdd6f4
@@ -202,13 +201,13 @@ function gcmall
 end
 
 function dclean
-    docker system prune -af; and docker volume prune -f
+    docker system prune -a; and docker volume prune
 end
 
 function fkill
     set -l pid (ps -ef | sed 1d | fzf -m --reverse --header='Select process(es) to kill' | awk '{print $2}')
     if test -n "$pid"
-        echo $pid | xargs -r kill -9; and echo "Killed: $pid"
+        echo $pid | xargs -r kill -15; and echo "Killed: $pid"
     end
 end
 

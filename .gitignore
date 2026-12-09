@@ -7,10 +7,16 @@ Thumbs.db
 *.swo
 *~
 .vscode/settings.json
+*.out
+
+# Secrets
+.env
+.env.*
+!.env.example
+.git-credentials
 
 # Node
 node_modules/
-package-lock.json
 
 # Python
 __pycache__/

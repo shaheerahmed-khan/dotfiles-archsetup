@@ -6,13 +6,12 @@
 [[ $- != *i* ]] && return
 
 # ── fnm (Fast Node Manager) ───────────────────────────────
-export PATH="$HOME/.local/share/fnm:$PATH"
 if command -v fnm >/dev/null 2>&1; then
   eval "$(fnm env)"
 fi
 
 # ── PATH ──────────────────────────────────────────────────
-export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/share/pnpm/bin:$PATH"
 
 # ── History ───────────────────────────────────────────────
 HISTSIZE=50000
@@ -107,7 +106,7 @@ alias dpa='docker ps -a'
 alias di='docker images'
 alias dex='docker exec -it'
 alias dlog='docker logs -f'
-alias dprune='docker system prune -af'
+alias dprune='docker system prune -a'
 alias dup='docker compose up -d'
 alias ddown='docker compose down'
 fi

@@ -42,11 +42,12 @@
 	autoStash = true
 	autoSquash = true
 [help]
-	autocorrect = 20
+	autocorrect = prompt
 [merge]
-	conflictstyle = diff3
+	conflictstyle = zdiff3
 	stat = true
-	rerereenabled = true
+[rerere]
+	enabled = true
 [alias]
 	st = status -sb
 	co = checkout
@@ -67,7 +68,7 @@ Contributors = shortlog -sn
 [fetch]
 	prune = true
 [credential]
-	helper = store
+	helper = cache --timeout=3600
 [color]
 	ui = auto
 [apply]

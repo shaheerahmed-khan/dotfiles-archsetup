@@ -7,7 +7,7 @@ One command to set up a blazing fast Arch system from bare metal.
 ## Quick Start
 
 ```bash
-git clone https://github.com/shaheerahmedkhan11/dotfiles-archsetup.git ~/dotfiles-archsetup
+git clone https://github.com/shaheerahmed-khan/dotfiles-archsetup.git ~/dotfiles-archsetup
 cd ~/dotfiles-archsetup
 ./install.sh
 ```
@@ -36,7 +36,7 @@ The interactive installer lets you pick exactly what to install:
 |-----|--------|
 | Kitty | `config/kitty/` — Catppuccin glassmorphic |
 | Alacritty | `config/alacritty/` |
-| Neovim | `config/nvim/` — LazyVim setup |
+| Neovim | `config/nvim/` — custom `lazy.nvim` setup |
 | Tmux | `.tmux.conf` — Status bar + keybindings |
 
 ### Shell
@@ -44,8 +44,7 @@ The interactive installer lets you pick exactly what to install:
 |-----|--------|
 | Zsh | `.zshrc` |
 | Fish | `config/fish/` |
-| Starship | `config/starship/` — Catppuccin powerline |
-| Oh My Posh | `config/oh-my-posh/` |
+| Starship | `.config/starship.toml` — Catppuccin powerline |
 | Tools | zoxide, fzf, fd, bat, eza |
 
 ### Dev Tools
