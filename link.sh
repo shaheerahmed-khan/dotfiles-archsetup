@@ -50,6 +50,10 @@ done
 
 # Cyber-Hub user service (the dashboard reads both Obsidian vaults).
 link "config/systemd/user/cyberpunk-hub.service" "$HOME/.config/systemd/user/cyberpunk-hub.service"
+mkdir -p "$HOME/.config/systemd/user/cyberpunk-hub.service.d"
+NODE_BIN=$(command -v node 2>/dev/null || printf '%s' /usr/bin/node)
+printf '[Service]\nWorkingDirectory=%s\nExecStart=\nExecStart=%s server.js\n' \
+    "$REPO/cyberpunk-hub" "$NODE_BIN" > "$HOME/.config/systemd/user/cyberpunk-hub.service.d/override.conf"
 
 # ── Shared learning engine (the half of the system that builds skill) ──────
 # `lab` is the Arch implementation of the state contract in
