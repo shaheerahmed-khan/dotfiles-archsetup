@@ -483,6 +483,7 @@ install_packages() {
   AUR_PKGS=(
     catppuccin-gtk-theme-mocha
     catppuccin-cursors-mocha
+    kvantum-theme-catppuccin-git
   )
 
   PACKAGES=()
@@ -619,6 +620,39 @@ CPEOF
       sudo rm /etc/sysctl.d/99-desktop-tuning.conf
     fi
   fi
+}
+
+# ══════════════════════════════════════════════════════════
+#  TRACKED THEMES
+# ══════════════════════════════════════════════════════════
+apply_tracked_themes() {
+  step "Applying Tracked Catppuccin Mocha Themes"
+
+  if command -v gsettings &>/dev/null; then
+    gsettings set org.gnome.desktop.interface gtk-theme 'catppuccin-mocha-blue-standard+default' 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface cursor-theme 'Catppuccin Mocha Dark' 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface font-name 'JetBrainsMono Nerd Font 10' 2>/dev/null || true
+    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' 2>/dev/null || true
+  fi
+
+  if command -v fc-cache &>/dev/null; then
+    fc-cache -f >/dev/null 2>&1 || true
+  fi
+
+  if command -v sddm &>/dev/null; then
+    if [ "$(id -u)" -eq 0 ]; then
+      bash "$DOTFILES_DIR/sddm/install.sh" || warn "Could not install SDDM theme"
+    elif command -v sudo &>/dev/null; then
+      sudo bash "$DOTFILES_DIR/sddm/install.sh" || warn "Could not install SDDM theme"
+    elif command -v pkexec &>/dev/null; then
+      pkexec bash "$DOTFILES_DIR/sddm/install.sh" || warn "Could not install SDDM theme"
+    else
+      warn "Root privileges required for SDDM theme"
+    fi
+  fi
+
+  ok "Tracked terminal, shell, desktop, GTK, Kvantum, SDDM, and environment themes restored"
 }
 
 # ══════════════════════════════════════════════════════════
@@ -820,10 +854,26 @@ main() {
   setup_dev_toolchains
   link_dotfiles
   wire_vaults
+  apply_tracked_themes
   apply_intelligent_config
   configure_bootloader
   setup_shell
   finish
 }
 
-main "$@"
+DOTFILES_DISTRO_ID="unknown"
+DOTFILES_DISTRO_LIKE=""
+if [ -r /etc/os-release ]; then
+  . /etc/os-release
+  DOTFILES_DISTRO_ID="${ID:-unknown}"
+  DOTFILES_DISTRO_LIKE="${ID_LIKE:-}"
+fi
+
+if [ "${DOTFILES_PORTABLE:-0}" = "1" ]; then
+  bash "$DOTFILES_DIR/scripts/portable-install.sh" "$@"
+else
+  case "${DOTFILES_DISTRO_ID} ${DOTFILES_DISTRO_LIKE}" in
+    *arch*|*manjaro*|*endeavouros*) main "$@" ;;
+    *) bash "$DOTFILES_DIR/scripts/portable-install.sh" "$@" ;;
+  esac
+fi

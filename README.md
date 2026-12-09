@@ -2,7 +2,7 @@
 
 Arch Linux + Hyprland dotfiles — Catppuccin Mocha Glassmorphic theme.
 
-One command to set up a blazing fast Arch system from bare metal.
+One command to set up a blazing fast system from bare metal. `./install.sh` uses the full Arch pipeline on Arch-based systems and a portable `pkexec`/`sudo` pipeline on Ubuntu, Debian, Fedora, openSUSE, Alpine, and other distributions. Package names are translated per distribution; unavailable optional components are reported and skipped without discarding tracked Catppuccin Mocha configuration.
 
 ## Quick Start
 
