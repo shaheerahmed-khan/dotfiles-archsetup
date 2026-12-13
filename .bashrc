@@ -32,8 +32,9 @@ shopt -s globstar 2>/dev/null
 #     \diff a b      # real diff, not delta
 #     command cat f   # same thing, more portable
 #
-# `cat`, `ls` and `diff` are the only aliases here that shadow a different
-# program. Everything else is an addition (ll, gs, dps), so nothing is hidden.
+# `cat`, `ls` and `diff` are the only aliases here that swap in a *different*
+# program. `rm`, `cp`, `mv`, `mkdir` keep the real binary but add -i/-p flags
+# (see COMMAND-CANON.md §2). Everything else is a pure addition (ll, gs, dps).
 # Use the original when you are learning flags, writing a script, or piping.
 
 # ── File Listing ──────────────────────────────────────────
@@ -179,7 +180,7 @@ export FZF_CTRL_T_OPTS="--preview 'bat --color=always --style=numbers --line-ran
 command -v starship >/dev/null 2>&1 && eval "$(starship init bash)"
 command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init bash)"
 
-alias ports="ss -tulpn"
+alias ports="ss -tulanp"
 alias myip="curl -s https://ipinfo.io/json | bat -l json"
 alias bench="python3 -c 'import time; t0=time.time(); sum(i*i for i in range(20000000)); print(f\"CPU Compute: {time.time()-t0:.3f}s\")'"
 
