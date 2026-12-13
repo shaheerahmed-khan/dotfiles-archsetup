@@ -39,7 +39,13 @@ KEYTIMEOUT=1
 WORDCHARS='*?_-.[]~=/&;!#$%^(){}<>'
 
 # ── Completion ────────────────────────────────────────────
-fpath=(/usr/share/zsh/plugins/zsh-completions/src ~/.zsh/plugins/zsh-completions/src $fpath)
+# Arch ships the zsh-completions package into vendor-completions, not the
+# upstream /usr/share/zsh/plugins/zsh-completions/src path this file used to
+# point at, so those ~400 completions were never on the fpath at all.
+for _d in /usr/share/zsh/vendor-completions ~/.zsh/plugins/zsh-completions/src $HOME/.zsh/completions; do
+  [[ -d $_d ]] && fpath=($_d $fpath)
+done
+unset _d
 autoload -Uz compinit
 _cache_dir="$HOME/.cache/zsh"
 mkdir -p "$_cache_dir"
@@ -85,8 +91,12 @@ done
 # ── Key bindings ──────────────────────────────────────────
 bindkey -e
 autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
-zle -N up-line-or-beginning-search
-zle -N down-line-or-beginning-search
+# zle is only available in interactive shells with a tty; `zsh -i -c` has no zle,
+# so calling these unguarded printed "can't change option: zle" on every launch.
+if [[ -o zle ]] && zmodload -e zsh/zle 2>/dev/null; then
+  zle -N up-line-or-beginning-search
+  zle -N down-line-or-beginning-search
+fi
 bindkey '^[[A' up-line-or-beginning-search
 bindkey '^[[B' down-line-or-beginning-search
 bindkey '^[[C' forward-word
@@ -387,8 +397,13 @@ export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
 export FZF_CTRL_T_OPTS="--preview 'bat --color=always --style=numbers --line-range=:200 {}' --bind 'ctrl-/:change-preview-window(down|hidden|)'"
 export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
 export FZF_ALT_C_OPTS="--preview 'eza --tree --icons --level=2 {} 2>/dev/null | head -60'"
-[[ -f /usr/share/fzf/key-bindings.zsh ]] && source /usr/share/fzf/key-bindings.zsh
-[[ -f /usr/share/fzf/completion.zsh ]]   && source /usr/share/fzf/completion.zsh
+# fzf's scripts call `zle -N` and then restore the zle option via eval; without a
+# tty (e.g. `zsh -i -c ...` from scripts) that restore fails and prints
+# "can't change option: zle" on every launch. Only load them with a real tty.
+if [[ -t 0 && -t 1 ]]; then
+  [[ -f /usr/share/fzf/key-bindings.zsh ]] && source /usr/share/fzf/key-bindings.zsh
+  [[ -f /usr/share/fzf/completion.zsh ]]   && source /usr/share/fzf/completion.zsh
+fi
 
 # ── Zoxide ────────────────────────────────────────────────
 if command -v zoxide >/dev/null 2>&1; then

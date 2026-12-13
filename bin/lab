@@ -89,7 +89,9 @@ VOLATILE = re.compile(r"(?m)^.*(?:Last build:|Polled ).*$")
 SERVICES = [
     ("Cyber-Hub", 7777, "cyberhub  (systemctl --user start cyberpunk-hub)"),
     ("AI-OS dashboard", 3000, "cd ~/AI-OS && ./open-dashboard.sh"),
-    ("Ollama", 11434, "systemctl --user start ollama"),
+    # Ollama ships a *system* unit on Arch (there is no --user unit); it is enabled
+    # here, so the hint is the escalate-and-start form, not `--user`.
+    ("Ollama", 11434, "sudo systemctl start ollama  (system unit, enabled)"),
     ("FreeLLMAPI gateway", 3001, "ai-gateway run"),
 ]
 
