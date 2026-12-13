@@ -69,3 +69,31 @@ Still true and deliberate:
 sudo bash ../scripts/sysfix.sh --dry-run   # review
 sudo bash ../scripts/sysfix.sh             # apply
 ```
+
+## Recovering from an interrupted upgrade (2026-12-13)
+
+A `pacman -Syu` that is killed mid-write leaves entries in
+`/var/lib/pacman/local/<pkg>/` with a zero-byte `desc` and/or `files`. Those
+packages then "own" nothing, so their own files look unowned and the next
+upgrade aborts before installing anything:
+
+```
+error: failed to commit transaction (conflicting files)
+python-filelock: /usr/lib/python3.14/site-packages/filelock/__init__.py exists in filesystem
+```
+
+On this machine that hit 13 packages with hollow entries (`procps-ng`, `tmux`,
+`thunar`, `uv`, `ruff`, `yt-dlp`, `shellcheck`, `python-filelock`,
+`python-argcomplete`, `python-distlib`, `python-idna`, `python-pbs-installer`,
+`python-python-discovery`) and 6 with a lost file list only (`base`,
+`base-devel`, `ca-certificates`, `dbus-units`, `gcc-libs`, `linux-firmware`).
+`python-filelock`'s payload was also truncated to 70 zero-length files.
+
+```bash
+bash scripts/pkgrepair.sh --check     # read-only: list the holes
+sudo bash scripts/pkgrepair.sh --fix  # rewrite hollow entries, then -Syu
+```
+
+No ext4 or I/O errors appeared in any boot journal, so this was a killed
+transaction, not failing storage. `pacman -Qo <file>` reporting "No package
+owns" is the fastest tell that the database lost a file list.
