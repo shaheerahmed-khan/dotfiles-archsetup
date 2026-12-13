@@ -37,8 +37,13 @@ link "config/mimeapps.list/mimeapps.list" "$HOME/.config/mimeapps.list"
 # Qt file-dialog state and Dolphin's file-manager settings
 link "config/QtProject.conf" "$HOME/.config/QtProject.conf"
 link "config/dolphinrc" "$HOME/.config/dolphinrc"
-# AI CLI (opencode) user config; node_modules and lockfiles stay untracked
+# AI CLI (opencode): config, the shared skill library and the vault plugin.
+# node_modules, package.json and lockfiles stay untracked - they are runtime
+# state, and the plugin tree holds no secrets.
 link "config/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.jsonc"
+for d in skills plugins; do
+    link "config/opencode/$d" "$HOME/.config/opencode/$d"
+done
 
 # VS Code. Arch's `code` resolves to code-oss, which reads "Code - OSS/User",
 # so wire both names to the same tracked files.

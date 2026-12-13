@@ -116,3 +116,48 @@ file is kept in git history at commit `eea7991`.
 ## Cyberpunk Hub
 
 The `cyberpunk-hub/` directory contains an AI Vault Command Center dashboard.
+
+## Dual-boot contract (with `mySystemConfig`)
+
+This repo owns the **Arch** boot; `mySystemConfig` owns the **Windows** boot; the
+two Obsidian vaults (`AI-OS`, `AI History Vault`) are the shared brain, and
+`AI-OS/Tools/State/SCHEMA.md` §7 is the shared state contract.
+
+Verify the shared half any time:
+
+```bash
+bash ~/AI-OS/Tools/Scripts/lab-contract-check.sh   # expect "contract holds on this boot."
+lab where                                          # both vaults resolve by name
+```
+
+### What is deliberately shared, and how it is kept equal
+
+| Piece | Windows | Arch (this repo) |
+|---|---|---|
+| Learning state | `~/.local/lib/lab/*.mjs` | `bin/lab` (Python, no deps) |
+| AI CLI skills | `opencode/skills` (32) | `config/opencode/skills` (same 32, linked) |
+| opencode config | `opencode/opencode.json` | `config/opencode/opencode.jsonc` — same providers (FreeLLMAPI `:3001`, Ollama `:11434`, OpenRouter), permissions, compaction; **no** `shell: pwsh`, no `C:\` MCP binaries, no hardcoded default model |
+| Vault session hooks | `<cli>-session-*.ps1` | `ai-session-*.sh` / `claude-session-*.sh` |
+| Vault plugin | `opencode/plugins/ai-history-vault.js` | same file, made cross-boot: on Linux it prefers `.sh` hooks, falls back to the generic `ai-session-*.sh`, and passes the tool name so sessions file under `02 - Session History/by-tool/opencode/` instead of `by-tool/unknown/` |
+| Cyber-Hub | `cyberpunk-hub/` | identical `server.js`, same `:7777` |
+
+OS-specific by design (do not "fix" these to match): bootloader, package
+manager, `bat`/`starship` themes (Arch uses bat's built-in `Catppuccin Mocha`),
+`.gitconfig` editor and `autocrlf`, PowerShell, winget/scoop, `ctl`.
+
+### Known gap: the learning gate is Windows-only
+
+`mySystemConfig` enforces a gate (`lab gate` / `lab attempt` / `lab hook`, a
+PreToolUse refusal wired into Claude, Codex and opencode) that makes an agent
+record an attempt before it may write code. The Arch engine has **no** such
+subcommand — its command set is `learn review next queue doctor render where
+canon stats forget sync logs`. Consequences here:
+
+- `opencode/plugins/learning-gate.mjs` is **not** installed: it spawns
+  `~/.local/lib/lab/lab.mjs`, which does not exist on Arch, and its own error
+  handling would swallow that, producing a gate that looks installed and is
+  permanently open.
+- The learning contract on this boot is honour-system, exactly as the kernel
+  text says. Closing it means implementing `hook`/`attempt`/`gate` in `bin/lab`
+  (JSON on stdin, exit 2 = refuse, TTY check, budget, protected paths) and then
+  wiring the plugin — a feature, not a config change.

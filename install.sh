@@ -726,6 +726,11 @@ link_dotfiles() {
       link "$DOTFILES_DIR/config/dolphinrc" "$CONFIG_DIR/dolphinrc" || true
     [ -f "$DOTFILES_DIR/config/opencode/opencode.jsonc" ] && \
       link "$DOTFILES_DIR/config/opencode/opencode.jsonc" "$CONFIG_DIR/opencode/opencode.jsonc" || true
+    # Shared AI CLI skill library + vault plugin (same files the Windows boot uses)
+    for d in skills plugins; do
+      [ -d "$DOTFILES_DIR/config/opencode/$d" ] && \
+        link "$DOTFILES_DIR/config/opencode/$d" "$CONFIG_DIR/opencode/$d" || true
+    done
     [ -f "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" ] && \
       link "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" "$CONFIG_DIR/mimeapps.list" || true
 

@@ -1,3 +1,354 @@
 {
-  "$schema": "https://opencode.ai/config.json"
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "plan",
+  "share": "manual",
+  "autoupdate": false,
+  "snapshot": true,
+  "enabled_providers": [
+    "opencode",
+    "freellmapi",
+    "openrouter",
+    "ollama"
+  ],
+  "references": {
+    "vault": {
+      "path": "/home/phoenix/AI History Vault",
+      "description": "Persistent shared memory across AI CLIs. Read 08 - Cross-Tool Sync/MEMORY_INDEX.md first, then LATEST_CONTEXT.md; never read PERSISTENT_MEMORY.md by default (use curl http://127.0.0.1:7777/api/memory-index?full=1 only for older decisions). Never store secrets here."
+    },
+    "aios": {
+      "path": "/home/phoenix/AI-OS",
+      "description": "Personal skill notes (02 - Skills), tools and OS scripts (03 - Tools), and shared config patterns. On this boot the lab engine is bin/lab in dotfiles-archsetup."
+    }
+  },
+  "provider": {
+    "freellmapi": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "FreeLLMAPI",
+      "options": {
+        "baseURL": "http://127.0.0.1:3001/v1",
+        "apiKey": "{env:FREELLMAPI_API_KEY}"
+      },
+      "models": {
+        "auto": {
+          "name": "Auto (router picks the best available model)",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "fusion": {
+          "name": "Fusion (panel of models answer in parallel, a judge synthesizes one answer)",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "claude-opus-4-5": {
+          "name": "Opus slot (auto-routed to a free model)",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "claude-sonnet-4-5": {
+          "name": "Sonnet slot (auto-routed to a free model)",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "claude-haiku-4-5": {
+          "name": "Haiku slot (auto-routed to a free model)",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "dots3-note-preview": {
+          "name": "Dots3 Note Preview",
+          "limit": {
+            "context": 512000,
+            "output": 8192
+          }
+        },
+        "poolside-laguna-s-2.1": {
+          "name": "Poolside Laguna S 2.1",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        },
+        "gemma-4-31b": {
+          "name": "Gemma 4 31B",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        },
+        "gemma-4-26b-a4b": {
+          "name": "Gemma 4 26B-A4B",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        },
+        "poolside-laguna-xs-2.1": {
+          "name": "Poolside Laguna XS 2.1",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        },
+        "nemotron-3-super-120b": {
+          "name": "Nemotron 3 Super 120B",
+          "limit": {
+            "context": 1048576,
+            "output": 8192
+          }
+        },
+        "nemotron-3.5-lightning": {
+          "name": "Nemotron 3.5 Lightning",
+          "limit": {
+            "context": 1048576,
+            "output": 8192
+          }
+        },
+        "gpt-oss-120b": {
+          "name": "GPT-OSS 120B",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "compound": {
+          "name": "Compound",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "north-mini-code": {
+          "name": "North Mini Code",
+          "limit": {
+            "context": 256000,
+            "output": 8192
+          }
+        },
+        "gpt-oss-20b": {
+          "name": "GPT-OSS 20B",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "nemotron-3-nano-30b-reasoning": {
+          "name": "Nemotron 3 Nano 30B Reasoning",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        },
+        "lfm2.5-2.6b": {
+          "name": "LFM2.5 2.6B",
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
+        },
+        "gpt-oss-safeguard-20b": {
+          "name": "GPT-OSS Safeguard 20B",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "compound-mini": {
+          "name": "Compound Mini",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "allam-2-7b": {
+          "name": "ALLaM 2 7B",
+          "limit": {
+            "context": 4096,
+            "output": 4096
+          }
+        },
+        "nemotron-3.5-content-safety": {
+          "name": "Nemotron 3.5 Content Safety",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "llama-prompt-guard-2-22m": {
+          "name": "Llama Prompt Guard 2 22M",
+          "limit": {
+            "context": 512,
+            "output": 512
+          }
+        },
+        "llama-prompt-guard-2-86m": {
+          "name": "Llama Prompt Guard 2 86M",
+          "limit": {
+            "context": 512,
+            "output": 512
+          }
+        }
+      }
+    },
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "apiKey": "{env:OLLAMA_API_KEY}"
+      },
+      "models": {
+        "qwen-local": {
+          "name": "Qwen local (stable alias)",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        }
+      }
+    },
+    "openrouter": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "OpenRouter",
+      "options": {
+        "baseURL": "https://openrouter.ai/api/v1",
+        "apiKey": "{env:OPENROUTER_API_KEY}"
+      },
+      "models": {
+        "free": {
+          "name": "OpenRouter Free Router",
+          "limit": {
+            "context": 256000,
+            "output": 8192
+          }
+        },
+        "north-mini-code": {
+          "name": "Cohere North Mini Code (Free)",
+          "id": "cohere/north-mini-code:free",
+          "limit": {
+            "context": 256000,
+            "output": 8192
+          }
+        },
+        "dots-3-note-preview": {
+          "name": "Dots 3 Note Preview (Free)",
+          "id": "dots-studio/dots-3-note-preview:free",
+          "limit": {
+            "context": 512000,
+            "output": 8192
+          }
+        },
+        "laguna-s-2.1": {
+          "name": "Poolside Laguna S 2.1 (Free)",
+          "id": "poolside/laguna-s-2.1:free",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        }
+      }
+    }
+  },
+  "lsp": true,
+  "formatter": true,
+  "skills": {
+    "paths": [
+      "~/.config/opencode/skills"
+    ]
+  },
+  "mcp": {
+    "fetch": {
+      "type": "local",
+      "command": [
+        "uvx",
+        "mcp-server-fetch"
+      ],
+      "enabled": true,
+      "timeout": 15000
+    },
+    "context7": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "@upstash/context7-mcp"
+      ],
+      "enabled": true,
+      "timeout": 15000
+    }
+  },
+  "permission": {
+    "read": {
+      "*": "allow",
+      "*.env": "ask",
+      "*.env.*": "ask",
+      "*.env.example": "allow"
+    },
+    "glob": "allow",
+    "grep": "allow",
+    "list": "allow",
+    "lsp": "allow",
+    "task": "allow",
+    "skill": "allow",
+    "todowrite": "allow",
+    "question": "allow",
+    "webfetch": "allow",
+    "websearch": "allow",
+    "doom_loop": "ask",
+    "edit": "ask",
+    "bash": {
+      "*": "ask",
+      "git status*": "allow",
+      "git diff*": "allow",
+      "git log*": "allow",
+      "git show*": "allow",
+      "git branch*": "allow",
+      "git remote -v*": "allow",
+      "ls*": "allow",
+      "dir*": "allow",
+      "pwd*": "allow",
+      "rg*": "allow",
+      "grep*": "allow",
+      "node --version*": "allow",
+      "npm --version*": "allow",
+      "npm test*": "allow",
+      "npm run test*": "allow",
+      "npx tsc*": "allow",
+      "npx vitest*": "allow",
+      "npx jest*": "allow",
+      "pnpm test*": "allow",
+      "opencode stats*": "allow",
+      "opencode models*": "allow",
+      "opencode agent list*": "allow",
+      "curl http://127.0.0.1*": "allow",
+      "curl http://localhost*": "allow"
+    },
+    "external_directory": {
+      "*": "ask",
+      "/home/phoenix/AI History Vault/*": "allow",
+      "/home/phoenix/AI-OS/*": "allow",
+      "/home/phoenix/.config/opencode/*": "allow",
+      "/home/phoenix/dotfiles-archsetup/*": "allow"
+    }
+  },
+  "tool_output": {
+    "max_lines": 400,
+    "max_bytes": 16384
+  },
+  "compaction": {
+    "auto": true,
+    "prune": true,
+    "tail_turns": 6,
+    "preserve_recent_tokens": 24000,
+    "reserved": 16000
+  }
 }
