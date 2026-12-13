@@ -367,7 +367,9 @@ require("lazy").setup({
         pyright = {},
         rust_analyzer = {},
         gopls = {},
-        clangd = {},
+        clangd = {
+          filetypes = { "c", "cpp", "objc", "objcpp", "cuda" },
+        },
         html = {},
         cssls = {},
         jsonls = {},
