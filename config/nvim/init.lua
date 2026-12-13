@@ -464,8 +464,13 @@ require("lazy").setup({
       -- Diagnostic config
       vim.diagnostic.config({
         virtual_text = { prefix = "", spacing = 4, format = function(diagnostic)
-          local icon = { ERROR = "", WARN = "", HINT = "", INFO = "" }
-          return icon[diagnostic.severity] .. " " .. diagnostic.message
+          local icons = {
+            [vim.diagnostic.severity.ERROR] = "",
+            [vim.diagnostic.severity.WARN] = "",
+            [vim.diagnostic.severity.INFO] = "",
+            [vim.diagnostic.severity.HINT] = "",
+          }
+          return (icons[diagnostic.severity] or "") .. " " .. diagnostic.message
         end },
         signs = {
           text = {
@@ -613,9 +618,21 @@ require("lazy").setup({
     "folke/trouble.nvim",
     dependencies = { "nvim-tree/nvim-web-devicons" },
     config = function()
-      require("trouble").setup({})
-      vim.keymap.set("n", "<leader>xx", function() require("trouble").toggle() end, { desc = "Trouble" })
-      vim.keymap.set("n", "<leader>xw", function() require("trouble").toggle("workspace_diagnostics") end, { desc = "Workspace diagnostics" })
+      require("trouble").setup({
+        modes = {
+          document_diagnostics = {
+            desc = "document diagnostics",
+            source = "diagnostics",
+            events = { "DiagnosticChanged", "BufEnter" },
+            filter = { buf = 0 },
+            groups = { { "severity" } },
+            sort = { "severity", "pos", "message" },
+            format = "{severity_icon} {message:md} {code} {pos}",
+          },
+        },
+      })
+      vim.keymap.set("n", "<leader>xx", function() require("trouble").toggle("diagnostics") end, { desc = "Trouble" })
+      vim.keymap.set("n", "<leader>xw", function() require("trouble").toggle("diagnostics") end, { desc = "Workspace diagnostics" })
       vim.keymap.set("n", "<leader>xd", function() require("trouble").toggle("document_diagnostics") end, { desc = "Document diagnostics" })
       vim.keymap.set("n", "<leader>xq", function() require("trouble").toggle("quickfix") end, { desc = "Quickfix" })
     end,

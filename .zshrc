@@ -136,8 +136,10 @@ ZSH_HIGHLIGHT_STYLES[cursor]='fg=#11111b'
 #     \diff a b      # real diff, not delta
 #     command cat f   # same thing, more portable
 #
-# `cat`, `ls` and `diff` are the only aliases here that shadow a different
-# program. Everything else is an addition (ll, gs, dps), so nothing is hidden.
+# `cat`, `ls` and `diff` are the only aliases here that swap in a *different*
+# program. `rm`, `cp`, `mv`, `mkdir`, `ln`, `grep` and `mount` keep the real
+# binary but add flags that can hang a script (see COMMAND-CANON.md §2).
+# Everything else is a pure addition (ll, gs, dps), so nothing is hidden.
 # Use the original when you are learning flags, writing a script, or piping.
 
 # ── File listing / preview / diff ─────────────────────────
@@ -408,3 +410,4 @@ add-zsh-hook preexec _title_preexec
 if command -v starship >/dev/null 2>&1; then
   eval "$(starship init zsh)"
 fi
+

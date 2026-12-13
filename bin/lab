@@ -80,7 +80,12 @@ BLOCK_BEGIN = "<!-- LAB:KERNEL:BEGIN"
 BLOCK_END = "<!-- LAB:KERNEL:END -->"
 TODAY = dt.date.today()
 
-CLI_ROSTER = ["opencode", "claude", "codex", "copilot", "agy", "hermes", "freebuff", "gh", "ollama"]
+CLI_ROSTER = ["opencode", "pi", "claude", "codex", "copilot", "agy", "hermes", "freebuff", "gh", "ollama"]
+
+# Generated dashboards carry a poll/build timestamp. Rewriting them every 10 minutes for a
+# timestamp alone makes `lab-sync.timer` commit ~96 one-line "changes" a day, so a write
+# only happens when something other than the timestamp actually changed.
+VOLATILE = re.compile(r"(?m)^.*(?:Last build:|Polled ).*$")
 SERVICES = [
     ("Cyber-Hub", 7777, "cyberhub  (systemctl --user start cyberpunk-hub)"),
     ("AI-OS dashboard", 3000, "cd ~/AI-OS && ./open-dashboard.sh"),
@@ -281,6 +286,23 @@ def find_concept(items: list[dict], needle: str) -> dict | None:
         return exact[0]
     partial = [c for c in items if key and key in concept_key(c["concept"])]
     return partial[0] if len(partial) == 1 else None
+
+
+def write_stable(path: Path, text: str) -> bool:
+    """Write text only if it differs by more than the volatile timestamp lines.
+
+    Returns True when the file was written. A generated dashboard must stay quiet in
+    git when its content is unchanged, or the sync timer turns history into noise.
+    """
+    try:
+        old = path.read_text(errors="replace")
+    except OSError:
+        old = None
+    if old is not None and VOLATILE.sub("", old) == VOLATILE.sub("", text):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return True
 
 
 def bar(pct: int, width: int = 10) -> str:
@@ -571,10 +593,10 @@ def cmd_queue(args) -> int:
         f"- Domains with recall items: **{len({c.get('domain') for c in items if c.get('domain')})}**",
         "",
     ]
-    QUEUE_DOC.parent.mkdir(parents=True, exist_ok=True)
-    QUEUE_DOC.write_text("\n".join(out))
+    wrote = write_stable(QUEUE_DOC, "\n".join(out))
     if not getattr(args, "quiet", False):
-        print(f"queue → {QUEUE_DOC.relative_to(VAULT)}  ({len(d)} due / {len(items)} tracked)")
+        state_word = "written" if wrote else "unchanged"
+        print(f"queue → {QUEUE_DOC.relative_to(VAULT)}  ({len(d)} due / {len(items)} tracked, {state_word})")
     return 0
 
 
@@ -722,7 +744,12 @@ def git_state(repo: Path) -> tuple[str, int]:
             capture_output=True, text=True, timeout=10,
         ).stdout.strip()
         dirty = subprocess.run(
-            ["git", "-C", str(repo), "status", "--porcelain"],
+            # Exclude this command's own output files: counting them makes the health
+            # table report a dirty tree *because* it is writing itself, which rewrites
+            # the table, which changes the count again — a feedback loop in git history.
+            ["git", "-C", str(repo), "status", "--porcelain", "--", ".",
+             ":(exclude)00 - Dashboard/System Health.md",
+             ":(exclude)00 - Dashboard/Recall Queue.md"],
             capture_output=True, text=True, timeout=15,
         ).stdout.count("\n")
         return (last or "no commits", dirty)
@@ -803,7 +830,7 @@ def cmd_doctor(args) -> int:
     for icon, name, detail, fix in checks:
         rows.append(f"| {icon} | {name} | {detail} | {fix} |")
     rows += ["", f"**{red} red · {amber} amber · {len(checks) - red - amber} green**", ""]
-    HEALTH_DOC.write_text("\n".join(rows))
+    write_stable(HEALTH_DOC, "\n".join(rows))
 
     prev = KERNEL / "last-health.json"
     signature = {name: icon for icon, name, *_ in checks}
