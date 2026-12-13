@@ -1,0 +1,73 @@
+name: ci
+
+# This repo is config that rebuilds a boot, so CI checks the things a config
+# repo can actually break: shell/python syntax, JSON that must stay valid, the
+# mastery thresholds, and secrets that must never be committed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shell syntax
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            bash -n "$f" || { echo "::error file=$f::bash -n failed"; fail=1; }
+          done < <(find . -name '*.sh' -not -path './cyberpunk-hub/node_modules/*')
+          exit $fail
+
+      - name: engine parses (bin/lab)
+        run: python3 -c "compile(open('bin/lab').read(), 'bin/lab', 'exec')"
+
+      - name: installer and link script parse
+        run: |
+          bash -n install.sh
+          bash -n link.sh
+          bash -n root-setup.sh
+          bash -n scripts/*.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: opencode plugin parses
+        run: node --check config/opencode/plugins/ai-history-vault.js
+
+      - name: JSON configs stay valid
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+          files = [
+              "config/waybar/config.jsonc",
+              "config/fastfetch/config.jsonc",
+              "config/lab/config.json",
+              "config/opencode/opencode.jsonc",
+          ]
+          bad = 0
+          for f in files:
+              try:
+                  json.loads(pathlib.Path(f).read_text())
+                  print(f"ok   {f}")
+              except Exception as exc:                     # noqa: BLE001
+                  print(f"FAIL {f}: {exc}")
+                  bad = 1
+          sys.exit(bad)
+          PY
+
+      - name: mastery thresholds hold
+        run: python3 tests/test_mastery.py
+
+      - name: no credentials committed
+        run: |
+          if git grep -nE 'ghp_[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{20}|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|access_token: *[A-Za-z0-9]' -- . \
+               ':!*.example' ':!*.md'; then
+            echo "::error::possible credential committed"
+            exit 1
+          fi
+          echo "secret scan clean"
