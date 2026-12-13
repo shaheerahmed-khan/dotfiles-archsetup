@@ -123,6 +123,10 @@ This repo owns the **Arch** boot; `mySystemConfig` owns the **Windows** boot; th
 two Obsidian vaults (`AI-OS`, `AI History Vault`) are the shared brain, and
 `AI-OS/Tools/State/SCHEMA.md` §7 is the shared state contract.
 
+Where things are written down: **machine audits and health reports live in the
+AI History Vault** (`09 - Tools/State/`), not in this repo — this repo holds only
+config that rebuilds the boot. Learning notes live in `AI-OS`.
+
 Verify the shared half any time:
 
 ```bash
