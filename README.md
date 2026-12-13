@@ -2,7 +2,9 @@
 
 Arch Linux + Hyprland dotfiles — Catppuccin Mocha Glassmorphic theme.
 
-One command to set up a blazing fast system from bare metal. `./install.sh` uses the full Arch pipeline on Arch-based systems and a portable `pkexec`/`sudo` pipeline on Ubuntu, Debian, Fedora, openSUSE, Alpine, and other distributions. Package names are translated per distribution; unavailable optional components are reported and skipped without discarding tracked Catppuccin Mocha configuration.
+One command to set up a blazing fast system from bare metal. Every setting is
+tracked: shell, terminal, Hyprland (Lua config), Waybar, Rofi, Dunst, GTK/Qt,
+SDDM, sysctl, systemd units, and the opencode/pi AI-CLI config. `./install.sh` uses the full Arch pipeline on Arch-based systems and a portable `pkexec`/`sudo` pipeline on Ubuntu, Debian, Fedora, openSUSE, Alpine, and other distributions. Package names are translated per distribution; unavailable optional components are reported and skipped without discarding tracked Catppuccin Mocha configuration.
 
 ## Quick Start
 
@@ -26,10 +28,12 @@ The interactive installer lets you pick exactly what to install:
 ### Desktop
 | App | Config |
 |-----|--------|
-| Hyprland | `config/hypr/` — WM, lock, wallpaper, scripts |
+| Hyprland | `config/hypr/hyprland.lua` — WM (Lua config), lock, idle, wallpaper, scripts |
 | Waybar | `config/waybar/` — Glassmorphic top bar with 7 custom scripts |
 | Rofi | `config/rofi/` — 9 menu themes (wifi, bluetooth, power, etc.) |
 | Dunst | `config/dunst/` — Notifications |
+| Thunar | `config/Thunar/`, `config/xfce4/` — File manager + custom actions |
+| Dolphin / Qt | `config/dolphinrc`, `config/QtProject.conf` — File manager + file dialog state |
 
 ### Terminal
 | App | Config |
@@ -54,28 +58,40 @@ The interactive installer lets you pick exactly what to install:
 | Lazygit | `config/lazygit/` |
 | Bat | `config/bat/` |
 | Fastfetch | `config/fastfetch/` — Catppuccin ASCII |
+| htop | `config/htop/htoprc` |
+| opencode | `config/opencode/opencode.jsonc` — AI CLI config (lab kernel is generated) |
 
 ### System Tuning
 | Component | Config |
 |-----------|--------|
-| Sysctl | `system/sysctl.d/` — swappiness=180, BBR, zram optimized |
-| Cpupower | `system/cpupower/` — Performance governor |
-| Bootloader | `system/visor/` — Intel microcode in Visor |
-| Services | ananicy, earlyoom, irqbalance, thermald |
+| Sysctl | `/etc/sysctl.d/99-performance.conf` — swappiness=180, zram optimized. **One** authoritative file; `scripts/sysfix.sh` owns it |
+| Cpupower | `system/cpupower/` — Performance governor (`cpupower.service`) |
+| Bootloader | GRUB here, with Intel microcode; `system/visor/` is kept for Visor installs |
+| Services | ananicy-cpp, earlyoom, irqbalance, thermald, tuned |
+| Learning engine | `bin/lab`, `config/lab/`, `systemd/user/lab-*.{service,timer}` |
 
 ### Packages
-- 135+ official packages
-- 9 AUR packages
+- 145 packages declared by `install.sh` (the machine runs 235 explicit — see `packages/`)
+- 4 AUR packages (`yay`, `opencode-bin`, `rr-bin`, `sfml2`)
 - Full list in `packages/`
 
 ## System Specs Tuned For
 
-- **CPU**: Intel Core i7-8550U (4C/8T, boost to 4.0GHz)
-- **RAM**: 32GB DDR4
-- **Storage**: 465GB SATA SSD (btrfs, zstd compression)
-- **Swap**: zram (15.6GB, zstd)
-- **GPU**: Intel UHD Graphics 620
-- **Bootloader**: Visor 1.5.4
+The reference machine (the one these dotfiles are maintained on):
+
+- **CPU**: Intel Core i7-11850H (8C/16T) — TigerLake-H
+- **RAM**: 31 GiB DDR4
+- **Storage**: 96 GB NVMe partition, **ext4** root (`/dev/nvme0n1p5`)
+- **Swap**: 4 GiB zram, no disk swap
+- **GPU**: Intel TigerLake-H UHD (display) + NVIDIA T1200 via `nvidia-open-dkms`/PRIME
+- **Display**: 1920×1200 eDP-1 @ 1.25 scale
+- **Bootloader**: GRUB (UEFI, `GRUB_TIMEOUT=2`)
+- **Login**: SDDM with the tracked `catppuccin-mocha` theme
+- **Power**: `tuned` + `tuned-ppd` (not TLP)
+
+`install.sh` detects the real hardware and adapts (opacity/blur/gaps by RAM
+and GPU class, btrfs-only packages, Intel vs AMD microcode), so other machines
+work too — the list above is just what the checks were verified against.
 
 ## Post-Install
 
@@ -84,10 +100,18 @@ The interactive installer lets you pick exactly what to install:
 sudo reboot
 
 # Verify
-cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor  # performance
-sysctl vm.swappiness                                         # 180
-grep intel-ucode /boot/EFI/visor/boot.conf                   # intel-ucode.img
+sudo bash ~/dotfiles-archsetup/scripts/sysfix.sh --dry-run   # idempotent audit
+sysctl vm.swappiness                                        # 180
+systemctl --failed                                          # 0 units
+grep -R intel-ucode /etc/default/grub /boot/loader/entries/ 2>/dev/null
 ```
+
+### Hyprland config layout
+
+Hyprland 0.56+ reads `~/.config/hypr/hyprland.lua`, which is the tracked,
+canonical config here. `hyprland.conf` is no longer used; if you are on an
+older Hyprland, port the Lua config back to `hyprland.conf` first — the old
+file is kept in git history at commit `eea7991`.
 
 ## Cyberpunk Hub
 

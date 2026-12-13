@@ -26,14 +26,19 @@ for f in .zshrc .bashrc .bash_profile .profile .tmux.conf .gitconfig; do
     link "$f" "$HOME/$f"
 done
 
-for d in alacritty bat dunst environment.d fastfetch fish gtk-3.0 gtk-4.0 \
-         hypr kitty lazygit nvim obsidian oh-my-posh rofi waybar; do
+for d in alacritty bat dunst environment.d fastfetch fish gtk-3.0 gtk-4.0 htop \
+         hypr kitty lazygit nvim obsidian oh-my-posh rofi Thunar waybar xfce4; do
     link "config/$d" "$HOME/.config/$d"
 done
 
 link "config/Kvantum/kvantum.kvconfig" "$HOME/.config/Kvantum/kvantum.kvconfig"
 link "config/starship/starship.toml" "$HOME/.config/starship.toml"
 link "config/mimeapps.list/mimeapps.list" "$HOME/.config/mimeapps.list"
+# Qt file-dialog state and Dolphin's file-manager settings
+link "config/QtProject.conf" "$HOME/.config/QtProject.conf"
+link "config/dolphinrc" "$HOME/.config/dolphinrc"
+# AI CLI (opencode) user config; node_modules and lockfiles stay untracked
+link "config/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.jsonc"
 
 # VS Code. Arch's `code` resolves to code-oss, which reads "Code - OSS/User",
 # so wire both names to the same tracked files.

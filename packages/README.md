@@ -1,46 +1,71 @@
 # Package manifests
 
-There are two sources of truth in this repo and they had drifted apart:
+Two files, two different jobs — they are not meant to be identical:
 
 | File | Role | Size (2026-12-13) |
 |---|---|---|
-| `../install.sh` (`*_PKGS` arrays) | **what the installer actually installs**, split by role | 151 packages |
-| `pacman-packages.txt` | full snapshot of the machine, incl. base/firmware/apps | 187 packages |
-| `aur-packages.txt` | AUR packages | 9 entries |
+| `../install.sh` (`*_PKGS` arrays) | **what the installer installs**, split by role | 145 declared |
+| `pacman-packages.txt` | exact snapshot of the explicit packages on this machine | 235 |
+| `aur-packages.txt` | AUR packages actually installed via `yay`/`paru` | 4 |
 
-## Known drift (unresolved, needs a decision)
-
-`pacman-packages.txt` is a **snapshot**, not an install list. 66 of its entries
-never appear in `install.sh`: `base`, `linux`, `linux-headers`, `grub`,
-`efibootmgr`, `bluez-utils`, `firefox`, `vim`, `nano`, `jq`, `tree`, `htop`,
-`btop`, `thunar`, `sddm`, `rofi`, `gvfs`, `unzip`, `parted`, `noto-fonts`, and
-the heavy apps below.
-
-35 entries exist in the snapshot but were not installed on 2026-12-13:
-blender, btrfs-progs, cpupower, discord, dmidecode, dnsmasq, dosfstools,
-ex-vi-compat, gimp, gnu-efi, gptfdisk, hashcat, inkscape, john,
-libreoffice-fresh, libva-utils, libvirt, nikto, nmap, ntfs-3g, postgresql,
-qemu-full, qt5ct, qt5-quickcontrols2, qt6-imageformats, sqlmap, stow,
-thermald, usb_modeswitch, usbutils, valkey, virt-manager, virt-viewer, vlc,
-wireshark-cli.
-
-`aur-packages.txt` also lists `yay-bin`, `paru` and `paru-debug`, but the
-installed helper is the **source-built `yay` 13.1.0**, and paru is absent.
-
-## Reproducing the declared state
+`pacman-packages.txt` is a **snapshot**, not an install list: it contains base
+packages, firmware, drivers and apps the installer deliberately leaves alone
+(`base`, `linux`, `linux-headers`, `grub`, `firefox`, `sddm`, `vim`, `nano`,
+`uwsm`, `tuned`, ...). Regenerate it, never hand-edit it:
 
 ```bash
-# small, safe, declared-but-missing set (tier 1)
-sudo bash ../scripts/sysfix.sh
-
-# plus the heavy optional tiers
-sudo bash ../scripts/sysfix.sh --with-security --with-vm --with-db --with-apps --with-aur
+pacman -Qqe | sort > packages/pacman-packages.txt
+pacman -Qqm | sort > packages/aur-packages.txt   # AUR / foreign only
 ```
 
-`sysfix.sh --dry-run` prints every action without changing anything.
+## Drift check (how to re-run it)
 
-## Note
+```bash
+# declared by install.sh vs actually present on this machine
+grep -oE '\b[a-z0-9][a-z0-9@._+-]*\b' <(sed -n '/_PKGS=(/,/)/p' install.sh) | sort -u > /tmp/declared
+comm -13 <(pacman -Q | awk '{print $1}' | sort -u) /tmp/declared
+```
 
-`btrfs-progs` is declared but `/` is **ext4** (see `/etc/fstab`), so it is
-intentionally skipped by `sysfix.sh`. Either drop it from the snapshot or keep
-it for the `btrfs` CLI tools.
+## State as of 2026-12-13 (this machine)
+
+Resolved in this pass:
+
+| Problem | Fix |
+|---|---|
+| `delta` declared, package is called `git-delta` in current Arch | renamed in `SHELL/DEV_PKGS` |
+| `nm-applet` declared as a package (it is only a binary; the package is `network-manager-applet`) | removed |
+| `rofi-wayland` declared, but `rofi-wayland` was merged back into `rofi` | now `rofi` |
+| `btrfs-progs` installed on every machine although `/` is ext4 | installed only when `findmnt /` reports btrfs |
+| `tlp`/`tlp-rdw` declared, but this machine runs `tuned` + `tuned-ppd` (TLP conflicts) | laptop tier now installs `tuned tuned-ppd powertop` |
+| nvidia tier installed `nvidia-utils nvidia-settings` while the machine runs `nvidia-open-dkms` + PRIME | tier now declares `nvidia-open-dkms nvidia-utils nvidia-prime lib32-nvidia-utils` |
+| `.zshrc` sources `zsh-autosuggestions`, `zsh-syntax-highlighting`, `zsh-completions`, but the installer never installed them | added to `SHELL_PKGS` |
+| Catppuccin Mocha uses JetBrainsMono Nerd Font, but no font package was declared | `ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols` added to `APP_PKGS` |
+| Snapshot was 48 packages stale (187 vs 235) | regenerated |
+| `aur-packages.txt` listed `paru`, `brave-bin`, `google-chrome` and the three `catppuccin-*` AUR themes — none installed | regenerated from `pacman -Qqm`: `opencode-bin rr-bin sfml2 yay` |
+
+Still true and deliberate:
+
+- The three AUR `catppuccin-*` entries in `install.sh` are declared but are **not**
+  installed from the AUR on this machine: the theme is deployed from
+  `~/.local/share/themes/catppuccin-mocha-blue-standard+default` and
+  `~/.local/share/icons/{Catppuccin Mocha Dark,catppuccin-mocha-dark-cursors}`
+  (hand-installed). The look is correct; installing the AUR packages would write
+  a second, differently named theme into `/usr/share`. Leave as is unless you
+  want the AUR versions.
+- `install.sh` declares a wide developer toolchain (docker, kubectl, terraform,
+  aws-cli, azure-cli, google-cloud-cli, ansible, minikube, k9s, php, ruby,
+  kotlin, dotnet, dart, julia, bun/deno/pnpm/yarn). This machine does not have
+  those; install them only if you want them:
+
+  ```bash
+  sudo bash ~/dotfiles-archsetup/scripts/sysfix.sh --with-vm --with-db
+  ```
+
+## The tier-1 set (small, safe, declared)
+
+`cpupower thermald usbutils dmidecode dosfstools ntfs-3g gptfdisk libva-utils stow`
+
+```bash
+sudo bash ../scripts/sysfix.sh --dry-run   # review
+sudo bash ../scripts/sysfix.sh             # apply
+```

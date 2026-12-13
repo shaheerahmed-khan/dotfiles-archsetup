@@ -407,10 +407,13 @@ install_packages() {
 
   DESKTOP_PKGS=(
     hyprland hyprlock hyprpaper hypridle hyprpolkitagent
-    waybar wofi rofi-wayland dunst
+    # `rofi-wayland` was merged back into `rofi`; `wofi` is not used by these
+    # configs, and `nm-applet` is only a binary name (provided by
+    # network-manager-applet, listed in CORE_PKGS).
+    waybar rofi dunst
     wl-clipboard cliphist grim slurp
     xdg-desktop-portal-hyprland
-    polkit-gnome nm-applet blueman
+    polkit-gnome blueman
     pipewire pipewire-pulse pipewire-alsa wireplumber
     brightnessctl upower
     papirus-icon-theme
@@ -425,10 +428,13 @@ install_packages() {
     zsh fish starship
     zoxide fzf fd bat eza
     the_silver_searcher
+    # .zshrc sources these three; without them the shell loses completions,
+    # autosuggestions and syntax highlighting.
+    zsh-autosuggestions zsh-syntax-highlighting zsh-completions
   )
 
   DEV_PKGS=(
-    github-cli delta lazygit
+    github-cli git-delta lazygit
     python python-pip nodejs npm
     clang lld llvm lldb cmake ninja meson ccache gdb
     rustup rust-analyzer
@@ -452,6 +458,8 @@ install_packages() {
   APP_PKGS=(
     fastfetch obsidian
     qt6-base qt6-wayland gtk3 gtk4
+    # Catppuccin Mocha typography
+    ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols
   )
 
   SYSTEM_PKGS=()
@@ -460,17 +468,25 @@ install_packages() {
   else
     SYSTEM_PKGS+=(amd-ucode)
   fi
-  SYSTEM_PKGS+=(cpupower linux-firmware btrfs-progs zram-generator ananicy-cpp earlyoom irqbalance thermald)
+  # btrfs-progs is only needed on a btrfs root; / is ext4 here, so it is
+  # installed conditionally instead of on every machine.
+  SYSTEM_PKGS+=(cpupower linux-firmware zram-generator ananicy-cpp earlyoom irqbalance thermald pacman-contrib)
+  if [ "$(findmnt -n -o FSTYPE / 2>/dev/null)" = "btrfs" ]; then
+    SYSTEM_PKGS+=(btrfs-progs)
+  fi
 
-  # Laptop-specific packages
+  # Laptop power management. This machine runs tuned + tuned-ppd (power-profiles
+  # daemon provider); TLP conflicts with those, so it is only a fallback.
   if $IS_LAPTOP; then
-    SYSTEM_PKGS+=(tlp tlp-rdw powertop)
+    SYSTEM_PKGS+=(tuned tuned-ppd powertop)
   fi
 
   # GPU-specific packages
   case "$GPU_TYPE" in
     nvidia)
-      DESKTOP_PKGS+=(nvidia-utils nvidia-settings)
+      # This machine uses the open kernel modules + PRIME offload, with 32-bit
+      # libs for Steam/Wine. nvidia-settings is not installed here.
+      DESKTOP_PKGS+=(nvidia-open-dkms nvidia-utils nvidia-prime lib32-nvidia-utils)
       ;;
     amd)
       DESKTOP_PKGS+=(mesa vulkan-radeon libva-mesa-driver)
@@ -542,17 +558,29 @@ apply_intelligent_config() {
   if $INSTALL_DESKTOP || $INSTALL_ALL; then
     header2 "Hyprland"
 
+    # Whitespace-tolerant: the Lua config aligns keys with padding that may
+    # change, so match on "key<spaces>= value" rather than a fixed column.
+    HYPR_CFG="$CONFIG_DIR/hypr/hyprland.lua"
     sed -i \
-      -e "s/active_opacity    = [0-9.]*/active_opacity    = $OPACITY_ACTIVE/" \
-      -e "s/inactive_opacity  = [0-9.]*/inactive_opacity  = $OPACITY_INACTIVE/" \
-      -e "s/size           = [0-9]*/size           = $BLUR_SIZE/" \
-      -e "s/passes         = [0-9]*/passes         = $BLUR_PASSES/" \
-      -e "s/brightness     = [0-9.]*/brightness     = $BLUR_BRIGHTNESS/" \
-      -e "s/gaps_in              = [0-9]*/gaps_in              = $GAPS_IN/" \
-      -e "s/gaps_out             = [0-9]*/gaps_out             = $GAPS_OUT/" \
-      -e "s/enabled       = true,/enabled       = $SHADOW_ENABLED,/" \
-      -e "s/range         = [0-9]*/range         = $SHADOW_RANGE/" \
-      "$CONFIG_DIR/hypr/hyprland.lua" 2>/dev/null || true
+      -e "s/^\(\s*\)active_opacity\s*=\s*[0-9.]*/\1active_opacity    = $OPACITY_ACTIVE/" \
+      -e "s/^\(\s*\)inactive_opacity\s*=\s*[0-9.]*/\1inactive_opacity  = $OPACITY_INACTIVE/" \
+      -e "s/^\(\s*\)gaps_in\s*=\s*[0-9]*/\1gaps_in              = $GAPS_IN/" \
+      -e "s/^\(\s*\)gaps_out\s*=\s*[0-9]*/\1gaps_out             = $GAPS_OUT/" \
+      "$HYPR_CFG" 2>/dev/null || true
+    # Blur/shadow keys appear more than once in the file, so scope them to the
+    # blur { } and shadow { } blocks by rewriting only the first match in each.
+    awk -v bs="$BLUR_SIZE" -v bp="$BLUR_PASSES" -v bb="$BLUR_BRIGHTNESS" \
+        -v sr="$SHADOW_RANGE" -v se="$SHADOW_ENABLED" '
+      /^\s*blur\s*=\s*\{/      { inblur=1 }
+      /^\s*shadow\s*=\s*\{/    { inshadow=1 }
+      /^\s*\}/                 { inblur=0; inshadow=0 }
+      inblur && /^\s*size\s*=/       { sub(/=\s*[0-9]+/, "= " bs); print; next }
+      inblur && /^\s*passes\s*=/     { sub(/=\s*[0-9]+/, "= " bp); print; next }
+      inblur && /^\s*brightness\s*=/ { sub(/=\s*[0-9.]+/, "= " bb); print; next }
+      inshadow && /^\s*enabled\s*=/   { sub(/=\s*(true|false)/, "= " se); print; next }
+      inshadow && /^\s*range\s*=/     { sub(/=\s*[0-9]+/, "= " sr); print; next }
+      { print }
+    ' "$HYPR_CFG" > "$HYPR_CFG.tmp" 2>/dev/null && mv "$HYPR_CFG.tmp" "$HYPR_CFG"
 
     ok "Hyprland: opacity=$OPACITY_ACTIVE, blur=${BLUR_SIZE}px/${BLUR_PASSES}pass, gaps=${GAPS_IN}/${GAPS_OUT}"
 
@@ -567,7 +595,11 @@ apply_intelligent_config() {
   if $INSTALL_SYSTEM || $INSTALL_ALL; then
     header2 "Sysctl"
 
-    cat > /tmp/99-optimize.conf << SYSEOF
+    # One authoritative filename, shared with root-setup.sh and
+    # scripts/sysfix.sh. Competing files (99-optimize.conf,
+    # 99-desktop-tuning.conf) are removed below so the effective value is
+    # deterministic instead of "whichever sorts last".
+    cat > /tmp/99-performance.conf << SYSEOF
 # Hardware-tuned — auto-generated by installer
 # CPU: $CPU_MODEL | RAM: ${RAM_GB}GB | Storage: $STORAGE_TYPE
 vm.swappiness = $SWAPPINESS
@@ -584,20 +616,13 @@ net.core.somaxconn = 4096
 fs.inotify.max_user_watches = 1048576
 SYSEOF
 
-    sudo cp /tmp/99-optimize.conf /etc/sysctl.d/99-optimize.conf
+    sudo cp /tmp/99-performance.conf /etc/sysctl.d/99-performance.conf
+    sudo rm -f /etc/sysctl.d/99-optimize.conf /etc/sysctl.d/99-desktop-tuning.conf
     sudo sysctl --system 2>/dev/null || true
     ok "Sysctl: swappiness=$SWAPPINESS, min_free_kbytes=$(( RAM_KB / 128 ))"
 
-    # Cpupower
-    if [ "$CPU_VENDOR" = "GenuineIntel" ]; then
-      cat > /tmp/cpupower-service.conf << 'CPEOF'
-GOVERNOR="performance"
-CPEOF
-    else
-      cat > /tmp/cpupower-service.conf << 'CPEOF'
-GOVERNOR="performance"
-CPEOF
-    fi
+    # Cpupower — same governor on Intel and AMD, so no vendor branch.
+    printf 'GOVERNOR="performance"\n' > /tmp/cpupower-service.conf
     sudo cp /tmp/cpupower-service.conf /etc/default/cpupower-service.conf
     sudo systemctl enable --now cpupower.service 2>/dev/null || true
     ok "CPU governor: performance"
@@ -615,10 +640,6 @@ CPEOF
       ok "TLP enabled for battery optimization"
     fi
 
-    # Remove conflicting sysctl
-    if [ -f /etc/sysctl.d/99-desktop-tuning.conf ]; then
-      sudo rm /etc/sysctl.d/99-desktop-tuning.conf
-    fi
   fi
 }
 
@@ -672,36 +693,47 @@ link_dotfiles() {
 
   if $INSTALL_DESKTOP || $INSTALL_ALL; then
     for app in hypr rofi waybar dunst; do
-      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app"
+      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app" || true
     done
   fi
 
   if $INSTALL_TERMINAL || $INSTALL_ALL; then
-    for app in kitty alacritty nvim; do
-      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app"
+    for app in kitty alacritty nvim htop; do
+      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app" || true
     done
+    # htop/htoprc is a file inside the linked dir on this repo layout, so the
+    # dir link above covers it; Qt file-dialog state is a single file.
+    [ -f "$DOTFILES_DIR/config/QtProject.conf" ] && \
+      link "$DOTFILES_DIR/config/QtProject.conf" "$CONFIG_DIR/QtProject.conf" || true
   fi
 
   if $INSTALL_SHELL || $INSTALL_ALL; then
     for app in fish lazygit bat fastfetch; do
-      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app"
+      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app" || true
     done
     [ -f "$DOTFILES_DIR/config/starship/starship.toml" ] && \
-      link "$DOTFILES_DIR/config/starship/starship.toml" "$CONFIG_DIR/starship.toml"
+      link "$DOTFILES_DIR/config/starship/starship.toml" "$CONFIG_DIR/starship.toml" || true
   fi
 
   if $INSTALL_APPS || $INSTALL_ALL; then
-    for app in oh-my-posh obsidian environment.d Kvantum gtk-3.0 gtk-4.0; do
-      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app"
+    for app in oh-my-posh obsidian environment.d Kvantum gtk-3.0 gtk-4.0 \
+               Thunar xfce4; do
+      [ -d "$DOTFILES_DIR/config/$app" ] && link "$DOTFILES_DIR/config/$app" "$CONFIG_DIR/$app" || true
     done
+    # dolphinrc and the AI CLI config are single files inside directories that
+    # hold runtime state (node_modules, plugins), so link only the file.
+    [ -f "$DOTFILES_DIR/config/dolphinrc" ] && \
+      link "$DOTFILES_DIR/config/dolphinrc" "$CONFIG_DIR/dolphinrc" || true
+    [ -f "$DOTFILES_DIR/config/opencode/opencode.jsonc" ] && \
+      link "$DOTFILES_DIR/config/opencode/opencode.jsonc" "$CONFIG_DIR/opencode/opencode.jsonc" || true
     [ -f "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" ] && \
-      link "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" "$CONFIG_DIR/mimeapps.list"
+      link "$DOTFILES_DIR/config/mimeapps.list/mimeapps.list" "$CONFIG_DIR/mimeapps.list" || true
 
     # VS Code. Arch's `code` is code-oss, which reads "Code - OSS/User".
     for app in "Code" "Code - OSS"; do
       for f in settings.json keybindings.json tasks.json extensions.json; do
         [ -f "$DOTFILES_DIR/config/vscode/$f" ] && \
-          link "$DOTFILES_DIR/config/vscode/$f" "$CONFIG_DIR/$app/User/$f"
+          link "$DOTFILES_DIR/config/vscode/$f" "$CONFIG_DIR/$app/User/$f" || true
       done
       for f in "$DOTFILES_DIR"/config/vscode/snippets/*.json; do
         [ -e "$f" ] && link "$f" "$CONFIG_DIR/$app/User/snippets/$(basename "$f")"
@@ -710,9 +742,16 @@ link_dotfiles() {
 
     # Cyber-Hub user service (dashboard reads both Obsidian vaults).
     [ -f "$DOTFILES_DIR/config/systemd/user/cyberpunk-hub.service" ] && \
-      link "$DOTFILES_DIR/config/systemd/user/cyberpunk-hub.service" "$CONFIG_DIR/systemd/user/cyberpunk-hub.service"
+      link "$DOTFILES_DIR/config/systemd/user/cyberpunk-hub.service" "$CONFIG_DIR/systemd/user/cyberpunk-hub.service" || true
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     systemctl --user enable cyberpunk-hub.service >/dev/null 2>&1 || true
+  fi
+
+  # A full install must end up with exactly the same links as link.sh, so the
+  # two entry points can never drift apart again. link.sh is idempotent and
+  # also wires the lab CLI/timers, which the per-component blocks above skip.
+  if $INSTALL_ALL && [ -f "$DOTFILES_DIR/link.sh" ]; then
+    bash "$DOTFILES_DIR/link.sh" >/dev/null 2>&1 || warn "link.sh reported a problem"
   fi
 
   ok "Dotfiles linked"
