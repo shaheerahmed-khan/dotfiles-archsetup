@@ -151,7 +151,7 @@ manager, `bat`/`starship` themes (Arch uses bat's built-in `Catppuccin Mocha`),
 PreToolUse refusal wired into Claude, Codex and opencode) that makes an agent
 record an attempt before it may write code. The Arch engine has **no** such
 subcommand — its command set is `learn review next queue doctor render where
-canon stats forget sync logs`. Consequences here:
+canon stats forget sync logs mastery`. Consequences here:
 
 - `opencode/plugins/learning-gate.mjs` is **not** installed: it spawns
   `~/.local/lib/lab/lab.mjs`, which does not exist on Arch, and its own error
@@ -161,3 +161,54 @@ canon stats forget sync logs`. Consequences here:
   text says. Closing it means implementing `hook`/`attempt`/`gate` in `bin/lab`
   (JSON on stdin, exit 2 = refuse, TTY check, budget, protected paths) and then
   wiring the plugin — a feature, not a config change.
+
+### Mastery is no longer Windows-only (2026-12-13)
+
+`lab mastery` was ported into `bin/lab` with the Windows weights unchanged —
+concepts 5 each (cap 8), durable concepts 10 each (cap 4, interval ≥ 7 days),
+graded reviews 2 each (cap 10). Two rules make two boots safe to write the same
+notes:
+
+- **monotonic** — progress is `max(current, computed)`, so a hand-written 50 is
+  never replaced by an automated 14, and a level never goes down;
+- **durable gate** — a level is awarded only at score 100 *and* at least three
+  concepts whose recall interval passed a week, and it stops at L6.
+
+It never ticks the per-level checkboxes. It backs the note up to `AI-OS/.backups`
+before writing and replaces one `## 📈 Auto-Evidence` row per day, so reruns are
+idempotent. It runs automatically after `lab learn` (for that domain) and
+`lab review`, or on demand:
+
+```bash
+lab mastery --dry-run          # what would change
+lab mastery --domain "CS Core"
+```
+
+Verified against the Windows behaviour with pure-function checks: empty
+evidence scores 0, maxed evidence scores 100, 100-with-2-durable does **not**
+level up, 100-with-3-durable does, L6 is terminal, and a hand-set progress
+survives an automated run.
+
+### Code layout (`~/dev`)
+
+One code root, the same shape `mySystemConfig/dev-layout.md` defines for
+Windows, so a path mentioned on either boot means the same thing:
+
+```
+~/dev/
+├─ university/   pf-project, pf-semester-game (VICE: Project Doom), coursework-26I-0890
+├─ learning/     cs-core/{drill,shell-cpp}, scripting, webflyx
+├─ work/ personal/ tools/ archive/   (empty, waiting for work)
+├─ mySystemConfig/    (Windows config repo - exists only on that boot)
+└─ dotfiles-archsetup/  ← this repo
+```
+
+**Still needs a decision:** `pf-project` is not a git repo, and `shell-cpp`,
+`scripting` and `webflyx` are git repos with **no remote** — those four exist
+only on this laptop. Creating private remotes is a one-liner each once you say
+yes, and vault notes for them already record the risk under `03 - Projects`.
+
+Known gap, not fixed: the `graphify` skill is shipped to both boots but the
+CLI is only installed on Windows (`uv tool install "graphifyy[anthropic]"`), so
+on Arch the skill self-guards on a missing `graphify-out/` and does nothing.
+
