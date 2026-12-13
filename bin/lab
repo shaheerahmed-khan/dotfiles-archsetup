@@ -75,6 +75,10 @@ KERNEL_TARGETS = [
     HOME / ".config" / "opencode" / "AGENTS.md",
     HOME / ".copilot" / "instructions.md",
     HOME / ".agy" / "AGENTS.md",
+    # FreePi / pi reads <agent-dir>/AGENTS.md; without this entry the learning
+    # kernel never reached the one CLI that is actually used on this host.
+    HOME / ".free-pi" / "agent" / "AGENTS.md",
+    HOME / ".config" / "pi" / "AGENTS.md",
 ]
 BLOCK_BEGIN = "<!-- LAB:KERNEL:BEGIN"
 BLOCK_END = "<!-- LAB:KERNEL:END -->"
