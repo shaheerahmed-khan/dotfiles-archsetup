@@ -25,7 +25,11 @@
 #          list is missing; --dbonly rewrites the entry, extracts nothing)
 #     * entries with both `desc` and `files` empty
 #       -> full reinstall with --overwrite, because the payload may have
-#          been truncated to zero-length files as well
+#          been truncated to zero-length files as well. The overwrite patterns
+#          cover /etc as well as /usr: thunar ships
+#          /etc/xdg/Thunar/uca.xml and a hollow entry cannot claim it.
+#          Existing non-empty /etc files are copied to
+#          /var/cache/pkgrepair-backup-<timestamp>/ before being replaced.
 #     * stale /var/cache/pacman/pkg/download-* staging dirs (pacman 7
 #       DownloadUser=alpm leaves these behind when a download is killed)
 # ══════════════════════════════════════════════════════════════════════
@@ -54,6 +58,8 @@ pkg_name() {
 
 DBONLY=()      # intact desc, lost file list
 REINSTALL=()   # desc and files both gone
+# Payload locations a package can own; --overwrite needs both.
+OW=(--overwrite '/usr/*' --overwrite '/etc/*')
 
 for d in "$DB"/*/; do
   d="${d%/}"
@@ -103,16 +109,31 @@ if (( ${#DBONLY[@]} )); then
   echo "  repairing db entries (no files extracted): ${DBONLY[*]}"
   pacman -S --noconfirm --dbonly "${DBONLY[@]}" || {
     echo "  ! --dbonly repair failed; retrying as a full reinstall"
-    pacman -S --noconfirm --overwrite '/usr/*' "${DBONLY[@]}" || exit 1
+    pacman -S --noconfirm "${OW[@]}" "${DBONLY[@]}" || exit 1
   }
 fi
 
 # 2. hollow entry, payload possibly zero-length -> real reinstall.
 #    --overwrite is required: the broken entry does not claim these files,
 #    so pacman would otherwise report them as "exists in filesystem".
+#    The pattern must cover /etc too (thunar ships /etc/xdg/Thunar/uca.xml).
 if (( ${#REINSTALL[@]} )); then
+  BK="/var/cache/pkgrepair-backup-$(date +%Y%m%d-%H%M%S)"
+  for p in "${REINSTALL[@]}"; do
+    arc=$(ls "$CACHE"/"$p"-[0-9]*.pkg.tar.zst 2>/dev/null | tail -1)
+    [ -n "$arc" ] || continue
+    while read -r f; do
+      # regular, non-empty files only: [ -s /etc/ ] is true for a directory
+      # (size 4096), and `cp -a /etc/ ...` would copy the whole tree.
+      [ -f "$f" ] && [ -s "$f" ] || continue
+      mkdir -p "$BK$(dirname "$f")"
+      cp -a "$f" "$BK$f" 2>/dev/null || true
+    done < <(bsdtar -tf "$arc" 2>/dev/null | grep '^etc/' | sed 's|^|/|')
+  done
+  [ -d "$BK" ] && echo "  backed up existing /etc files to $BK"
+
   echo "  reinstalling hollow entries: ${REINSTALL[*]}"
-  pacman -S --noconfirm --overwrite '/usr/*' "${REINSTALL[@]}" || exit 1
+  pacman -S --noconfirm "${OW[@]}" "${REINSTALL[@]}" || exit 1
 fi
 
 echo
