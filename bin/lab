@@ -373,11 +373,13 @@ def cmd_learn(args) -> int:
     if existing:
         append_event("update", concept=existing["concept"], note=note, domain=domain)
         print(f"updated  «{existing['concept']}»  due {human_date(existing['due'])}")
+        refresh_kernel()
         return 0
 
     append_event("learn", concept=concept, domain=domain, note=note)
     print(f"added    «{concept}»  {('[' + domain + '] ') if domain else ''}due today")
     print(f"         {len(items) + 1} concept(s) tracked.  run: lab review")
+    refresh_kernel()
     return 0
 
 
@@ -495,6 +497,7 @@ def cmd_review(args) -> int:
         print("  " + "─" * 66)
         print(f"  {len(reviewed)} graded, avg {avg:.1f}/3 — logged to 06 - Daily Logs/{TODAY.isoformat()}.md")
     cmd_queue(args)
+    refresh_kernel()
     return 0
 
 
@@ -697,7 +700,7 @@ def kernel_block() -> str:
     return "\n".join(lines)
 
 
-def cmd_render(args) -> int:
+def _render(silent: bool = False) -> int:
     block = kernel_block()
     KERNEL.mkdir(parents=True, exist_ok=True)
     (KERNEL / "block.md").write_text(block + "\n")
@@ -725,13 +728,31 @@ def cmd_render(args) -> int:
         written.append(str(target))
         manifest[str(target)] = __import__("hashlib").sha256(block.encode()).hexdigest()[:16]
     KERNEL_MANIFEST.write_text(json.dumps({"block_sha": __import__("hashlib").sha256(block.encode()).hexdigest()[:16], "targets": manifest}, indent=2))
-    print(f"kernel block → {KERNEL / 'block.md'}")
-    for w in written:
-        print(f"  rendered  {w}")
-    if skipped:
-        print(f"  skipped {len(skipped)} missing target(s): {', '.join(Path(s).name for s in skipped)}")
-        print("  (that is expected when a CLI is not installed on this host)")
+    if not silent:
+        print(f"kernel block → {KERNEL / 'block.md'}")
+        for w in written:
+            print(f"  rendered  {w}")
+        if skipped:
+            print(f"  skipped {len(skipped)} missing target(s): {', '.join(Path(s).name for s in skipped)}")
+            print("  (that is expected when a CLI is not installed on this host)")
     return 0
+
+
+def cmd_render(args) -> int:
+    return _render(silent=False)
+
+
+def refresh_kernel() -> None:
+    """Re-render the kernel silently.
+
+    Called after learn/review so the block every CLI sees matches the state.
+    Without this the block goes stale until someone remembers `lab render`,
+    which lab doctor then reports as "Kernel drift".
+    """
+    try:
+        _render(silent=True)
+    except Exception:
+        pass  # never let a render problem eat the user's captured concept
 
 
 # ────────────────────────────── doctor ──────────────────────────────
