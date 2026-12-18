@@ -76,15 +76,24 @@ opt.wrap = false
 opt.showmode = false
 opt.fillchars = { eob = " " }
 opt.shortmess:append("I")
-opt.conceallevel = 2
+-- 0, not 2: concealing globally hides quotes in JSON/YAML and markers in
+-- Markdown everywhere. Markdown turns it back on in the FileType block below.
+opt.conceallevel = 0
+-- Ask before discarding unsaved work instead of failing with E37.
+opt.confirm = true
+-- Make the whitespace that BufWritePre strips visible while you type.
+opt.list = true
+opt.listchars = { tab = "» ", trail = "·", nbsp = "␣", extends = "›", precedes = "‹" }
 
 -- Splits
 opt.splitright = true
 opt.splitbelow = true
 
--- Undo
+-- Undo (undo/swap/backup dirs must exist, or the first write errors out)
 opt.undofile = true
-opt.undodir = vim.fn.stdpath("data") .. "/undo"
+local _undodir = vim.fn.stdpath("data") .. "/undo"
+vim.fn.mkdir(_undodir, "p")
+opt.undodir = _undodir
 
 -- Performance
 opt.updatetime = 250
@@ -789,10 +798,22 @@ require("lazy").setup({
         name = "lldb-dap",
       }
 
+      -- `program` is a function, so nvim-dap calls it at launch time: rebuild,
+      -- launch again, and it picks the new binary without restarting Neovim.
+      -- The old version hardcoded one project's binary name in a global dotfile;
+      -- this looks for the usual build outputs first and only then asks.
       local function pick_program()
-        local default = vim.fn.getcwd() .. "/vice-project-doom"
-        if vim.fn.executable(default) == 1 then return default end
-        return vim.fn.input("Path to executable: ", vim.fn.getcwd() .. "/", "file")
+        local cwd = vim.fn.getcwd()
+        local candidates = {
+          cwd .. "/build/a.out",
+          cwd .. "/build/app",
+          cwd .. "/a.out",
+          cwd .. "/target/debug/" .. vim.fn.fnamemodify(cwd, ":t"),
+        }
+        for _, cand in ipairs(candidates) do
+          if vim.fn.executable(cand) == 1 then return cand end
+        end
+        return vim.fn.input("Path to executable: ", cwd .. "/", "file")
       end
 
       dap.configurations.cpp = {
@@ -836,13 +857,62 @@ autocmd("TextYankPost", {
 })
 
 -- Remove trailing whitespace on save
+-- Skipped for diff/patch: the leading space of a context line is payload, so a
+-- global strip silently corrupts the patch. Also skipped for vimdiff buffers
+-- (diff mode reads the same file and would fight the write).
 autocmd("BufWritePre", {
   pattern = "*",
-  callback = function()
+  callback = function(args)
     if not vim.bo.modifiable or vim.bo.buftype ~= "" then return end
+    if vim.wo.diff then return end
+    if vim.bo.filetype == "diff" then return end
+    -- Markdown uses two trailing spaces as a hard line break, so stripping it
+    -- changes the rendered document.
+    if vim.bo.filetype == "markdown" then return end
+    if vim.api.nvim_buf_get_name(args.buf):match("%.patt?ch$") then return end
+    if vim.api.nvim_buf_get_name(args.buf):match("%.diff$") then return end
     local save = vim.fn.winsaveview()
-    vim.cmd([[%s/\s\+$//e]])
+    vim.cmd([[silent! keeppatterns %s/\s\+$//e]])
     vim.fn.winrestview(save)
+  end,
+})
+
+-- Per-filetype behaviour: prose wants wrapping, spelling and concealing; every
+-- other buffer now keeps its literal text visible.
+autocmd("FileType", {
+  pattern = { "markdown", "gitcommit", "text" },
+  callback = function()
+    vim.opt_local.wrap = true
+    vim.opt_local.linebreak = true
+    vim.opt_local.spell = true
+    vim.opt_local.spelllang = { "en_us" }
+  end,
+})
+
+autocmd("FileType", {
+  pattern = "markdown",
+  callback = function()
+    vim.opt_local.conceallevel = 2
+  end,
+})
+
+-- Makefiles need real tabs; Go needs tabs and 4-wide indents.
+autocmd("FileType", {
+  pattern = { "make", "go", "gomod" },
+  callback = function()
+    vim.opt_local.expandtab = false
+    vim.opt_local.tabstop = 4
+    vim.opt_local.shiftwidth = 4
+  end,
+})
+
+-- Python: 4 spaces (the global default is 2). The project can still override
+-- with an .editorconfig through vim's built-in support.
+autocmd("FileType", {
+  pattern = { "python", "c", "cpp" },
+  callback = function()
+    vim.opt_local.tabstop = 4
+    vim.opt_local.shiftwidth = 4
   end,
 })
 

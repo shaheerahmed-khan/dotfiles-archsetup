@@ -269,6 +269,7 @@ alias tt='tmux attach -t 0 || tmux new-session'
 alias tn='tmux new-session -s'
 alias serve='python3 -m http.server 8000'
 alias reload='source ~/.zshrc && echo "Zsh config reloaded!"'
+alias quickref='bat --paging=auto --style=numbers "$HOME/AI-OS/00 - Dashboard/Shortcuts.md"'
 
 # ── Python / uv ───────────────────────────────────────────
 alias py='python3'

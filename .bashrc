@@ -119,6 +119,7 @@ alias vim='nvim'
 alias v='nvim'
 alias yz='yazi'
 alias reload='source ~/.bashrc && echo "Bash config reloaded!"'
+alias quickref='bat --paging=auto --style=numbers "$HOME/AI-OS/00 - Dashboard/Shortcuts.md"'
 
 # ── Python / uv ───────────────────────────────────────────
 alias py='python3'

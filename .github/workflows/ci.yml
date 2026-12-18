@@ -39,6 +39,26 @@ jobs:
       - name: opencode plugin parses
         run: node --check config/opencode/plugins/ai-history-vault.js
 
+      # The dashboard ships one big inline <script>. Nothing checked it, so a
+      # dropped brace in index.html only surfaced as a blank UI at :7777.
+      - name: dashboard inline JS parses
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          src = pathlib.Path("cyberpunk-hub/public/index.html").read_text()
+          blocks = re.findall(r"<script(?![^>]*\\bsrc=)[^>]*>(.*?)</script>", src, re.S | re.I)
+          print(f"{len(blocks)} inline script block(s)")
+          out = pathlib.Path("/tmp/hub-inline.js")
+          out.write_text("\n;\n".join(blocks))
+          PY
+          node --check /tmp/hub-inline.js
+          echo "inline JS parses"
+
+      - name: engine lints (ruff)
+        run: |
+          python3 -m pip install --quiet ruff
+          ruff check bin/lab tests/
+
       - name: JSON configs stay valid
         run: |
           python3 - <<'PY'

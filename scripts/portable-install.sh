@@ -456,24 +456,38 @@ apply_sysctl() {
 
   local tmp
   tmp=$(mktemp)
+  # Same filename and same key set as system/sysctl.d/99-performance.conf on
+  # Arch.  Only vm.swappiness is adapted per distribution here (no guaranteed
+  # zram on other distros), so the two boots cannot disagree about which file
+  # is authoritative.  page-cluster/zone_reclaim_mode are Arch+zram-only and
+  # deliberately absent.
   cat > "$tmp" <<SYSEOF
+# Written by dotfiles scripts/portable-install.sh — the portable-build variant
+# of system/sysctl.d/99-performance.conf.  One file, one filename, no duplicates.
 vm.swappiness = $swappiness
-vm.vfs_cache_pressure = 50
-vm.page-cluster = 0
-vm.dirty_background_ratio = 5
 vm.dirty_ratio = 15
-vm.dirty_writeback_centisecs = 500
-vm.zone_reclaim_mode = 0
+vm.dirty_background_ratio = 5
+vm.vfs_cache_pressure = 50
+vm.min_free_kbytes = 131072
+vm.watermark_scale_factor = 125
+vm.watermark_boost_factor = 1
 net.core.somaxconn = 4096
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
 fs.inotify.max_user_watches = 1048576
 SYSEOF
 
   if run_root mkdir -p /etc/sysctl.d; then
-    local dest="/etc/sysctl.d/99-dotfiles-exquisite.conf"
+    local dest="/etc/sysctl.d/99-performance.conf"
     if run_root test -f "$dest"; then
       run_root cp "$dest" "$dest.bak-$(date +%Y%m%d-%H%M%S)" || true
     fi
     run_root cp "$tmp" "$dest" || warn "Could not install sysctl tuning"
+    # Older revisions wrote these names; leaving them in place makes the
+    # effective value depend on filename sort order.
+    run_root rm -f /etc/sysctl.d/99-optimize.conf \
+                   /etc/sysctl.d/99-desktop-tuning.conf \
+                   /etc/sysctl.d/99-dotfiles-exquisite.conf 2>/dev/null || true
     run_root sysctl --system >/dev/null 2>&1 || warn "Could not reload sysctl"
   fi
   rm -f "$tmp"

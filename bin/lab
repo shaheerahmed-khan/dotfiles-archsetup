@@ -28,11 +28,11 @@ import argparse
 import datetime as dt
 import json
 import os
-import random
 import re
 import socket
 import subprocess
 import sys
+from typing import NoReturn
 from pathlib import Path
 
 HOME = Path(os.path.expanduser("~"))
@@ -102,7 +102,7 @@ SERVICES = [
 
 
 # ────────────────────────────── helpers ──────────────────────────────
-def die(msg: str, code: int = 2) -> "NoReturn":
+def die(msg: str, code: int = 2) -> NoReturn:
     print(f"lab: {msg}", file=sys.stderr)
     raise SystemExit(code)
 
@@ -685,7 +685,6 @@ def cmd_next(args) -> int:
         drill = first_unchecked(p.read_text(errors="replace"))
     drill = drill or target.get("drill") or "pick the next unchecked item in the learning path"
 
-    nxt_level = min(6, target["level"] + 1)
     print(f"\n  practise → {target['name']}   L{target['level']} · {target['progress']}%")
     print(f"             {bar(target['progress'])}   ({why})")
     print(f"\n  drill     {drill}")
@@ -784,7 +783,7 @@ def cmd_forget(args) -> int:
 
 # ────────────────────────────── sync ──────────────────────────────
 def _git(repo: Path, *cmd: str) -> tuple[int, str]:
-    p = subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True, text=True, timeout=120)
+    p = subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True, text=True, timeout=120, check=False)
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
@@ -931,7 +930,7 @@ def git_state(repo: Path) -> tuple[str, int]:
     try:
         last = subprocess.run(
             ["git", "-C", str(repo), "log", "-1", "--format=%cs"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, timeout=10, check=False,
         ).stdout.strip()
         dirty = subprocess.run(
             # Exclude this command's own output files: counting them makes the health
@@ -940,7 +939,7 @@ def git_state(repo: Path) -> tuple[str, int]:
             ["git", "-C", str(repo), "status", "--porcelain", "--", ".",
              ":(exclude)00 - Dashboard/System Health.md",
              ":(exclude)00 - Dashboard/Recall Queue.md"],
-            capture_output=True, text=True, timeout=15,
+            capture_output=True, text=True, timeout=15, check=False,
         ).stdout.count("\n")
         return (last or "no commits", dirty)
     except Exception as exc:  # noqa: BLE001
@@ -959,7 +958,7 @@ def cmd_doctor(args) -> int:
                        name, f"listening on :{port}" if up else f"idle — on demand (:{port} down)",
                        "" if up else fix))
 
-    installed = [c for c in CLI_ROSTER if subprocess.run(["bash", "-lc", f"command -v {c}"], capture_output=True).returncode == 0]
+    installed = [c for c in CLI_ROSTER if subprocess.run(["bash", "-lc", f"command -v {c}"], capture_output=True, check=False).returncode == 0]
     missing = [c for c in CLI_ROSTER if c not in installed]
     checks.append(("🟢" if len(installed) > 1 else "🟡", "AI CLIs on this host",
                    f"{len(installed)}/{len(CLI_ROSTER)} resolve: {', '.join(installed)}",
@@ -1040,11 +1039,11 @@ def cmd_doctor(args) -> int:
         for icon, name, detail, fix in checks:
             print(f"  {icon} {name:<20} {detail}" + (f"\n     → {fix}" if fix else ""))
         print(f"\n  health → {HEALTH_DOC.relative_to(VAULT)}")
-    if changed and subprocess.run(["bash", "-lc", "command -v dunstify"], capture_output=True).returncode == 0:
+    if changed and subprocess.run(["bash", "-lc", "command -v dunstify"], capture_output=True, check=False).returncode == 0:
         subprocess.run(
             ["dunstify", "-a", "lab", "-u", "normal", "AI-OS state changed",
              "; ".join(f"{k}: {signature[k]}" for k in changed)],
-            capture_output=True,
+            capture_output=True, check=False,
         )
     return 1 if red else 0
 

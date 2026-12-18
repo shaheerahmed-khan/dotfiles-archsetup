@@ -29,18 +29,34 @@ pacman -S --needed --noconfirm \
     pkgfile direnv htop udisks2 xdg-desktop-portal-gtk imagemagick
 
 echo "[3/8] Applying kernel / sysctl tuning"
-cat > /etc/sysctl.d/99-performance.conf <<'EOF'
-vm.swappiness = 150
-vm.page-cluster = 0
-vm.vfs_cache_pressure = 50
-vm.dirty_background_ratio = 5
+# One authoritative file and one authoritative value set.  The tracked copy in
+# system/sysctl.d/99-performance.conf is the source; the heredoc below is only
+# a fallback for running this script outside the repo.  Do not reintroduce
+# per-script values (avoids the swappiness 10/150/180 drift this repo had).
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$HERE/system/sysctl.d/99-performance.conf" ]; then
+    install -Dm644 "$HERE/system/sysctl.d/99-performance.conf" /etc/sysctl.d/99-performance.conf
+else
+    cat > /etc/sysctl.d/99-performance.conf <<'EOF'
+# Single source of truth for tunables on this laptop (ext4 root, 4G zram swap,
+# Intel TigerLake-H + NVIDIA T1200).  Maintained in dotfiles/system/sysctl.d/.
+vm.swappiness = 180
 vm.dirty_ratio = 15
-vm.dirty_writeback_centisecs = 500
-vm.zone_reclaim_mode = 0
-fs.inotify.max_user_watches = 1048576
+vm.dirty_background_ratio = 5
+vm.vfs_cache_pressure = 50
+vm.min_free_kbytes = 131072
+vm.watermark_scale_factor = 125
+vm.watermark_boost_factor = 1
+net.core.somaxconn = 4096
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
+fs.inotify.max_user_watches = 1048576
 EOF
+fi
+# Competing filenames from older revisions must not survive: whichever file
+# sorts last would win, which is exactly how the values drifted before.
+rm -f /etc/sysctl.d/99-optimize.conf /etc/sysctl.d/99-desktop-tuning.conf \
+      /etc/sysctl.d/99-dotfiles-exquisite.conf
 echo tcp_bbr > /etc/modules-load.d/bbr.conf
 modprobe tcp_bbr 2>/dev/null || true
 sysctl --system >/dev/null

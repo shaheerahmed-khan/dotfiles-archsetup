@@ -64,10 +64,10 @@ The interactive installer lets you pick exactly what to install:
 ### System Tuning
 | Component | Config |
 |-----------|--------|
-| Sysctl | `/etc/sysctl.d/99-performance.conf` — swappiness=180, zram optimized. **One** authoritative file; `scripts/sysfix.sh` owns it |
-| Cpupower | `system/cpupower/` — Performance governor (`cpupower.service`) |
-| Bootloader | GRUB here, with Intel microcode; `system/visor/` is kept for Visor installs |
-| Services | ananicy-cpp, earlyoom, irqbalance, thermald, tuned |
+| Sysctl | `system/sysctl.d/99-performance.conf` → `/etc/sysctl.d/99-performance.conf` — swappiness=180, zram optimized. **One** authoritative file and one value set: `install.sh`, `root-setup.sh`, `scripts/sysfix.sh` and `scripts/portable-install.sh` all copy it |
+| Cpupower | `system/cpupower/` — the packaged default; the governor is owned by **tuned**, so `cpupower.service` stays disabled (two managers setting the governor is what makes it look random per boot) |
+| Bootloader | GRUB here, with Intel microcode via `GRUB_EARLY_INITRD_LINUX_CUSTOM`; `system/visor/` is kept for Visor installs |
+| Services | enabled: ananicy-cpp, earlyoom, irqbalance, tuned. Installed but **disabled** on this machine: `thermald`, `tuned-ppd` |
 | Learning engine | `bin/lab`, `config/lab/`, `systemd/user/lab-*.{service,timer}` |
 
 ### Packages
@@ -87,7 +87,7 @@ The reference machine (the one these dotfiles are maintained on):
 - **Display**: 1920×1200 eDP-1 @ 1.25 scale
 - **Bootloader**: GRUB (UEFI, `GRUB_TIMEOUT=2`)
 - **Login**: SDDM with the tracked `catppuccin-mocha` theme
-- **Power**: `tuned` + `tuned-ppd` (not TLP)
+- **Power**: `tuned`, profile `balanced` (not TLP; `throughput-performance` for max clocks). `tuned-ppd` exposes the power-profiles API and is **disabled** here — `systemctl enable --now tuned-ppd` if you want a profile switcher
 
 `install.sh` detects the real hardware and adapts (opacity/blur/gaps by RAM
 and GPU class, btrfs-only packages, Intel vs AMD microcode), so other machines
