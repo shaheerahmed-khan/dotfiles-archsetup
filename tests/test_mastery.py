@@ -21,19 +21,18 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "bin" / "lab"
 
-_ENGINE = None
+_CACHE = {}
 
 
 def load_engine():
     """Import bin/lab as a module (it has no .py suffix, hence the loader)."""
-    global _ENGINE
-    if _ENGINE is None:
+    if "engine" not in _CACHE:
         loader = importlib.machinery.SourceFileLoader("lab_engine", str(ENGINE))
         spec = importlib.util.spec_from_loader("lab_engine", loader)
         mod = importlib.util.module_from_spec(spec)
         loader.exec_module(mod)
-        _ENGINE = mod
-    return _ENGINE
+        _CACHE["engine"] = mod
+    return _CACHE["engine"]
 
 
 def build_cases(engine):

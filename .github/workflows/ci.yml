@@ -54,10 +54,15 @@ jobs:
           node --check /tmp/hub-inline.js
           echo "inline JS parses"
 
+      # `bin/lab` has no .py suffix, so ruff given a directory (`bin/`) reports
+      # "All checks passed" without ever opening the engine. Naming the file is
+      # the only invocation that actually lints it. The version is pinned so a
+      # new ruff release cannot turn a green build red with new rules; bump it
+      # here and in ruff.toml together.
       - name: engine lints (ruff)
         run: |
-          python3 -m pip install --quiet ruff
-          ruff check bin/lab tests/
+          python3 -m pip install --quiet 'ruff==0.17.8'
+          ruff check bin/lab tests/ --no-cache
 
       - name: JSON configs stay valid
         run: |

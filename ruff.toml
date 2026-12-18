@@ -1,0 +1,33 @@
+# One lint contract for both runs: locally and in CI.
+#
+# IMPORTANT: the engine is `bin/lab`, a Python script with no `.py` suffix and
+# the executable bit set. Ruff only auto-discovers `*.py` files when handed a
+# directory, so `ruff check bin/` reports "All checks passed" while never opening
+# the engine. Always name it explicitly:
+#
+#     ruff check bin/lab tests/
+#
+# That exact mistake let an unsorted import block reach CI after a local run
+# said "clean". CI pins the ruff version too, so a new release cannot turn a
+# green build red on its own.
+target-version = "py38"   # the engine advertises Python 3.8+ and must stay there
+line-length = 100
+
+[lint]
+select = [
+  "E4",   # imports
+  "E7",   # statement-level mistakes
+  "E9",   # runtime errors (syntax, undefined names)
+  "F",    # pyflakes: unused imports/variables, undefined names
+  "B",    # bugbear: real logic traps, e.g. closures capturing loop vars
+  "ISC",  # implicit string concatenation
+  "FURB", # refurb: modern, equivalent forms
+  "BLE",  # blind except
+  "S110", # try/except/pass with no logging
+  "PLW",  # pylint warnings that catch actual bugs
+  "RUF",  # stale `noqa` directives, other ruff-specific checks
+]
+
+[lint.per-file-ignores]
+# A test's assertions are its output; asserts and helper prints are expected.
+"tests/*" = ["S101"]
