@@ -247,8 +247,11 @@ PROFILE=$(tuned-adm active 2>/dev/null | sed -n 's/^Current active profile: //p'
 [[ -n $PROFILE ]] || PROFILE=$(su "$REAL_USER" -c 'powerprofilesctl get' 2>/dev/null)
 [[ -n $PROFILE ]] || PROFILE=unknown
 c_skip "power profile: $PROFILE (change with: powerprofilesctl set performance)"
-if pacman -Qq cpupower &>/dev/null && [[ ! -f /etc/default/cpupower ]]; then
-  c_skip "cpupower installed but unconfigured — tuned-ppd already owns the governor"
+# The packaged file is /etc/default/cpupower-service.conf (the old check looked
+# for /etc/default/cpupower, which never exists, so it could never fire).
+if pacman -Qq cpupower &>/dev/null && [[ -f /etc/default/cpupower-service.conf ]] \
+   && ! systemctl is-enabled --quiet cpupower.service; then
+  c_skip "cpupower installed but its service is disabled — tuned owns the governor (by design)"
 fi
 
 printf '\n\033[1mDone.\033[0m  Re-check with: lab doctor && systemd-analyze && df -h /\n\n'
