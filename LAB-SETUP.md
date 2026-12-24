@@ -194,6 +194,10 @@ Tuning that makes it usable:
 - thin qcow2 overlay on a 0444 template: the base is never written to.
 - the 4 GB base is only downloaded once; `build-kali-vm` resumes an interrupted
   download instead of starting over.
+- the upstream image boots to a GDM login screen with **sshd off**. sshd was
+  enabled by hand inside `kali-attack` (kali/kali) via the virtual console, so
+  it lives in that VM's overlay. To make it permanent in the base, run once:
+  `sudo bash scripts/bake-kali-base.sh` (blockcommit, needs root).
 
 ### Local vulnerable targets
 ```bash

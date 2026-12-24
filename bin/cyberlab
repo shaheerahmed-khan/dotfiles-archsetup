@@ -264,14 +264,28 @@ cmd_build_kali_vm() {
   fi
   need curl; need 7z; need qemu-img
   [[ -w "$IMAGES" ]] || die "$IMAGES not writable — run: sudo $LAB_ROOT/bootstrap.sh --skip-pkgs"
-  local url="https://cdimage.kali.org/current/kali-linux-2026.4-qemu-amd64.7z"
-  local dl="/var/tmp/kali-dl" f="$dl/kali.7z"
+  local file="kali-linux-2026.4-qemu-amd64.7z"
+  # cdimage.kali.org (the CDN) throttles this box to ~300 KB/s; the mirrors are
+  # 5-10x faster. First one that answers wins.
+  local urls=(
+    "https://mirror.freedif.org/kali-images/current/$file"
+    "https://mirrors.tuna.tsinghua.edu.cn/kali-images/current/$file"
+    "https://cdimage.kali.org/current/$file"
+  )
+  local dl="/var/tmp/kali-dl"
+  local f="$dl/kali.7z"
   mkdir -p "$dl"
   # `7z t` is the completeness test: a truncated file fails it, a complete one
   # passes. So an interrupted download resumes instead of being trusted or lost.
   if [[ ! -f "$f" ]] || ! 7z t "$f" >/dev/null 2>&1; then
     info "downloading the official Kali QEMU image (~4 GB, resumable)"
-    curl -fL -C - --retry 3 -o "$f" "$url" || die "download failed — rerun to resume"
+    local u ok=0
+    for u in "${urls[@]}"; do
+      info "  from ${u%%/*}//$(echo "$u" | cut -d/ -f3)"
+      if curl -fL -C - --retry 3 --max-time 5400 -o "$f" "$u"; then ok=1; break; fi
+      warn "  mirror failed, trying the next one"
+    done
+    ((ok)) || die "all mirrors failed — rerun to resume"
     7z t "$f" >/dev/null 2>&1 || die "archive still incomplete — rerun to resume"
   fi
   info "extracting"
@@ -279,7 +293,10 @@ cmd_build_kali_vm() {
   local img; img=$(find "$dl" -maxdepth 2 -name '*.qcow2' | head -1)
   [[ -n "$img" ]] || die "no .qcow2 inside the archive"
   # The upstream image is already qcow2; only convert if it really is raw.
-  if [[ "$(qemu-img info --output=json "$img" | grep -m1 '"format"')" == *qcow2* ]]; then
+  # (qemu-img's --output=json is nested child-first now, so the first '"format"'
+  # string is the backing file wrapper, not the image format — use the plain
+  # "file format:" line instead.)
+  if [[ "$(qemu-img info "$img" | awk -F': ' '/file format/{print $2; exit}')" == qcow2 ]]; then
     mv -f "$img" "$KALI_VM_BASE"
   else
     info "converting raw image to qcow2"
