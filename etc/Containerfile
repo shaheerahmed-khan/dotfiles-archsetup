@@ -1,0 +1,40 @@
+# ============================================================================
+#  lab-kali — the attack image used by `lab shell`
+#  ---------------------------------------------------------------------------
+#  Built ONCE with normal networking (needs internet), then used both with and
+#  without the VPN. This matters: inside the VPN netns there is no default
+#  route (killswitch), so a runtime `apt-get install` would fail. Baking the
+#  toolset into the image keeps `lab shell` instant and works in both modes.
+#
+#  Deliberately NOT `kali-linux-headless`: that meta-package drags in ~1500
+#  packages (Ghidra, Metasploit, ...) and takes 30+ minutes to build. This list
+#  is the practical set for HTB/THM/PortSwigger/HackerOne work and builds in a
+#  few minutes.
+#
+#  Build:  lab build-kali
+# ============================================================================
+FROM docker.io/kalilinux/kali-rolling:latest
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    TERM=xterm-256color
+
+RUN apt-get update -qq && \
+    apt-get install -y -qq --no-install-recommends \
+        iproute2 iputils-ping traceroute dnsutils net-tools \
+        nmap \
+        ffuf gobuster feroxbuster whatweb nikto sqlmap \
+        netexec \
+        hydra john hashcat \
+        tcpdump socat netcat-traditional \
+        tmux jq less vim curl wget git openssl \
+        seclists wordlists \
+        python3 python3-pip python3-venv \
+        smbclient ldap-utils \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# impacket is a python package, not a kali apt package in all cases
+RUN pip3 install --no-cache-dir --break-system-packages impacket 2>/dev/null || \
+    pip3 install --no-cache-dir impacket
+
+WORKDIR /work
+CMD ["sleep", "infinity"]
