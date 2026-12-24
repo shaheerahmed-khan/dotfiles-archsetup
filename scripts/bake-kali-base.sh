@@ -1,25 +1,28 @@
 #!/usr/bin/env bash
-# bake-kali-base.sh — make sshd permanent in the golden Kali base image.
+# bake-kali-base.sh — fold the kali-attack overlay into the golden Kali base.
 #
-# The upstream Kali QEMU image ships with ssh DISABLED (it boots to a GDM
-# login screen only). sshd has been enabled by hand inside the running
-# kali-attack VM, which lives in its copy-on-write overlay — so it survives
-# reboots of that VM but NOT a `cyberlab destroy kali-attack`.
+# Everything you install or enable inside kali-attack lives in its copy-on-write
+# overlay, so `cyberlab destroy kali-attack` throws it away. This promotes that
+# state into the base so every future spawn starts from it.
 #
-# This script folds the overlay back into the base with a blockcommit, so every
-# future `cyberlab spawn ... --base kali` starts with ssh already on.
+# `virsh blockcommit` is NOT used: libvirt rejects the chain for an inactive
+# domain ("could not find image ... beneath ... in chain"). Instead the chain is
+# flattened with qemu-img, the base is swapped, and the VM is re-spawned.
 #
-# Needs root: the base image is owned by libvirt-qemu and mounted read-only.
+# Rootless. Needs ~16 GB of free disk for the flatten.
 #
-#   sudo bash ~/dev/personal/cyber/scripts/bake-kali-base.sh
+#   bash ~/dev/personal/cyber/scripts/bake-kali-base.sh
 set -euo pipefail
 
-VM="${1:-kali-attack}"
-BASE=/var/lib/libvirt/images/kali-base.qcow2
+CYBER="${HOME}/dev/personal/cyber"
+VM=kali-attack
+IMAGES=/var/lib/libvirt/images
+BASE="$IMAGES/kali-base.qcow2"
+OVERLAY="$IMAGES/$VM.qcow2"
+NEW="$IMAGES/kali-base-new.qcow2"
 
-[[ $EUID -eq 0 ]] || { echo "run me with sudo (base image is owned by libvirt-qemu)"; exit 1; }
-[[ -f "$BASE" ]] || { echo "no base image at $BASE"; exit 1; }
-virsh dominfo "$VM" >/dev/null || { echo "no domain '$VM'"; exit 1; }
+[[ -f "$OVERLAY" ]] || { echo "no overlay at $OVERLAY — is $VM spawned?"; exit 1; }
+[[ -w "$IMAGES" ]] || { echo "$IMAGES is not writable by you"; exit 1; }
 
 echo "· shutting down $VM"
 virsh shutdown "$VM" >/dev/null 2>&1 || true
@@ -27,15 +30,15 @@ for _ in $(seq 1 30); do
   [[ "$(virsh domstate "$VM" 2>/dev/null)" == "shut off" ]] && break
   sleep 1
 done
-echo "· making the base writable for the commit"
-chmod 644 "$BASE"
 
-echo "· committing overlay into the base"
-virsh blockcommit "$VM" vda --pivot --wait --verbose
+echo "· flattening base + overlay into a single image (16 GB)"
+qemu-img convert -O qcow2 -U "$OVERLAY" "$NEW"
 
-echo "· restoring read-only base"
+echo "· swapping in the new base"
+"$CYBER/bin/cyberlab" destroy "$VM" >/dev/null
+rm -f "$BASE"
+mv "$NEW" "$BASE"
 chmod 444 "$BASE"
 
-echo "· starting $VM again"
-virsh start "$VM" >/dev/null
-echo "✓ sshd is now part of the golden Kali base"
+echo "· spawning a fresh $VM from the new base"
+"$CYBER/bin/cyberlab" spawn "$VM" 4096 2 --base kali
