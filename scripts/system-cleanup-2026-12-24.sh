@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Junk cleanup that needs root — 2026-12-24
-#   sudo bash ~/system-cleanup-2026-12-24.sh
+#   sudo bash ~/dev/personal/cyber/scripts/system-cleanup-2026-12-24.sh
 #
 # Userland caches were already pruned (~1.7 GB). This is the system half:
 # orphan packages, pacman cache, journal, core dumps, and the two failed units
@@ -38,6 +38,7 @@ find /var/lib/systemd/coredump -name 'core.a*' -delete 2>/dev/null || true
 # 5. failures left from the earlier scan
 say "seatd.service (fails 5x every boot, unused by Hyprland/logind)"
 systemctl mask --now seatd.service 2>/dev/null || true
+systemctl reset-failed seatd.service 2>/dev/null || true
 
 say "pkgfile-update.service (runs before DNS at boot)"
 install -d /etc/systemd/system/pkgfile-update.service.d
