@@ -861,6 +861,15 @@ def kernel_block() -> str:
             "`lab learn \"<concept>\" --domain \"<domain>\"`. Prefer quizzing the user over "
             "writing the answer for them."
         ),
+        "",
+        "## Cyber lab (this host)",
+        "",
+        "`cyberlab` is the lab CLI (`~/dev/personal/cyber/bin/cyberlab`). The learning "
+        "engine keeps the bare name `lab`; the range is `cyberlab` — do not conflate them.",
+        "- `cyberlab doctor` — lab health (range, VMs, tunnel, tooling)",
+        "- `cyberlab attack` — the Kali VM attack box (spawns on first use, ssh in)",
+        "- `cyberlab vpn route up|down|status` — VM egress to THM/HTB (needs root)",
+        "- `cyberlab vpn up|status|down` — container tunnel for `cyberlab shell`",
         BLOCK_END,
     ]
     return "\n".join(lines)
