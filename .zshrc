@@ -427,3 +427,27 @@ if command -v starship >/dev/null 2>&1; then
   eval "$(starship init zsh)"
 fi
 
+
+# Cyber Lab — managed by ~/dev/personal/cyber/bin/cyberlab
+#
+# The binary was renamed lab -> cyberlab on 2026-12-24: both the range and the
+# AI-OS learning engine installed a command called `lab`, and this directory is
+# earlier in PATH than ~/.local/bin, so `lab learn`, `lab review`, `lab render`
+# resolved to the range and failed with "unknown command". Two tools must not
+# share a name. The learning engine keeps `lab`; the range is `cyberlab`.
+#
+# Non-root virsh defaults to qemu:///session (a SEPARATE daemon with its own
+# networks/domains), which makes the range look broken. Pin it to the system
+# connection, which is where the VMs actually live.
+export LIBVIRT_DEFAULT_URI=qemu:///system
+# The old lab-spawn/lab-destroy shell functions are gone: they needed sudo for
+# every call and never cleaned up overlay disks (that is how a 1.6G orphan was
+# left behind). Use `cyberlab spawn` / `cyberlab destroy` instead.
+path_add "$HOME/dev/personal/cyber/bin"
+alias ssh="TERM=xterm-256color ssh"
+# quick reach for the range when you are anywhere else
+alias labcd='cd ~/dev/personal/cyber'
+# ruby gem user dir, via path_add so a nested shell does not stack a second copy
+gem_user_bin="$(ruby -e "puts Gem.user_dir" 2>/dev/null)/bin"
+[[ -d "$gem_user_bin" ]] && path_add "$gem_user_bin"
+unset gem_user_bin
