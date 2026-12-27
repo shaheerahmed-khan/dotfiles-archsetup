@@ -1,15 +1,12 @@
 // ── Catppuccin Mocha — SDDM greeter ──────────────────────────────────────────
 // Single-file theme. Colours and layout mirror the hyprlock screen so the login
-// and the lock are the same visual identity (the point the original request made).
+// and the lock are the same visual identity.
 //
-// Dependency note: this file imports QtQuick and SddmComponents ONLY. Do not add
-// `import QtQuick.Controls` — Arch ships sddm-greeter for Qt5 as well, and
-// qt5-quickcontrols2 is not installed here, so that import makes the whole theme
-// fail with "module ... is not installed, failed to load the theme". Everything
-// below is built from primitives (Rectangle/Text/MouseArea) for exactly that reason.
+// Dependency note: only QtQuick 2.15 + SddmComponents 2.0. No QtQuick.Controls
+// (qt5-quickcontrols2 is not installed). Everything below is built from
+// primitives (Rectangle / Text / MouseArea / TextInput) for exactly that reason.
 //
-// Verify (from a working session):
-//   sddm-greeter --test-mode --theme <this dir>        # then grim + look at it
+// Verify: QT_QPA_PLATFORM=offscreen sddm-greeter --test-mode --theme <this dir>
 import QtQuick 2.15
 import SddmComponents 2.0
 
@@ -18,7 +15,7 @@ Rectangle {
     width: parent ? parent.width : 1920
     height: parent ? parent.height : 1080
 
-    // ── Catppuccin Mocha ────────────────────────────────────────────────────
+    // ── Catppuccin Mocha palette ─────────────────────────────────────────────
     readonly property color base:     "#1e1e2e"
     readonly property color mantle:   "#181825"
     readonly property color crust:    "#11111b"
@@ -32,8 +29,52 @@ Rectangle {
 
     readonly property string fontFamily: "JetBrainsMono Nerd Font"
 
+    // ── State ────────────────────────────────────────────────────────────────
+    property bool authenticating: false
     property int userIndex: userModel.lastIndex >= 0 ? userModel.lastIndex : 0
-    property int sessionIndex: sessionModel.lastIndex
+    property int sessionIdx: sessionModel.lastIndex >= 0 ? sessionModel.lastIndex : 0
+    property bool powerCooldown: false
+
+    // 0 = none, 1 = suspend, 2 = reboot, 3 = poweroff
+    property int confirmKind: 0
+    readonly property bool showConfirm: confirmKind !== 0
+    property bool passwordVisible: false
+
+    Timer {
+        id: powerTimer
+        interval: 3000
+        running: false
+        repeat: false
+        onTriggered: root.powerCooldown = false
+    }
+
+    Timer {
+        id: dismissTimer
+        interval: 6000
+        running: false
+        repeat: false
+        onTriggered: root.confirmKind = 0
+    }
+
+    Timer {
+        id: errorClearTimer
+        interval: 5000
+        running: false
+        repeat: false
+        onTriggered: clearError()
+    }
+
+    function showError(msg) {
+        errorText.text = msg
+        errorText.visible = true
+        errorClearTimer.restart()
+    }
+
+    function clearError() {
+        errorText.text = ""
+        errorText.visible = false
+        errorClearTimer.stop()
+    }
 
     // ── Background: same wallpaper as the desktop, dimmed ────────────────────
     Image {
@@ -57,7 +98,7 @@ Rectangle {
         spacing: 4
 
         Text {
-            id: clock
+            id: clockLabel
             anchors.horizontalCenter: parent.horizontalCenter
             color: root.mauve
             font.family: root.fontFamily
@@ -66,6 +107,7 @@ Rectangle {
             text: Qt.formatTime(new Date(), "h:mm")
         }
         Text {
+            id: dateLabel
             anchors.horizontalCenter: parent.horizontalCenter
             color: root.subtext
             font.family: root.fontFamily
@@ -79,7 +121,9 @@ Rectangle {
         running: true
         repeat: true
         onTriggered: {
-            clock.text = Qt.formatTime(new Date(), "h:mm")
+            var d = new Date()
+            clockLabel.text = Qt.formatTime(d, "h:mm")
+            dateLabel.text = Qt.formatTime(d, "AP") + "  ·  " + Qt.formatDate(d, "dddd, d MMMM")
         }
     }
 
@@ -93,7 +137,9 @@ Rectangle {
         color: root.base
         opacity: 0.94
         border.width: 1
-        border.color: root.surface0
+        border.color: password.activeFocus ? root.lavender : root.surface0
+
+        Behavior on border.color { ColorAnimation { duration: 200 } }
 
         Column {
             id: cardColumn
@@ -101,6 +147,7 @@ Rectangle {
             width: parent.width - 48
             spacing: 14
 
+            // Username / welcome line
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
@@ -108,25 +155,31 @@ Rectangle {
                 font.family: root.fontFamily
                 font.pixelSize: 15
                 text: "\u{f023}  " + (userModel.count > 0
-                      ? userModel.data(userModel.index(userIndex, 0), Qt.UserRole + 1)
+                      ? userModel.data(userModel.index(root.userIndex, 0), Qt.UserRole + 1)
                       : qsTr("Sign in"))
             }
 
-            // user switcher (only shown when there is more than one account)
+            // User switcher tiles (only when more than one account exists)
             Row {
                 width: parent.width
                 spacing: 8
                 visible: userModel.count > 1
+
                 Repeater {
                     model: userModel
                     delegate: Rectangle {
-                        width: (cardColumn.width - (userModel.count - 1) * 8) / Math.max(1, userModel.count)
+                        property bool isSelected: index === root.userIndex
+
+                        width: Math.max((parent.width - (userModel.count - 1) * 8) / userModel.count, 48)
                         height: 28
                         radius: 8
-                        color: index === userIndex ? root.lavender : root.surface0
+                        color: isSelected ? root.lavender : root.surface0
+                        border.width: isSelected ? 2 : 0
+                        border.color: root.lavender
+
                         Text {
                             anchors.centerIn: parent
-                            color: index === userIndex ? root.crust : root.subtext
+                            color: isSelected ? root.crust : root.subtext
                             font.family: root.fontFamily
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -134,10 +187,16 @@ Rectangle {
                             horizontalAlignment: Text.AlignHCenter
                             text: model.name
                         }
+
                         MouseArea {
                             anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                userIndex = index
+                                // Set the model's current index directly so the
+                                // username read at login time always matches the
+                                // tile the user actually clicked.
+                                root.userIndex = index
+                                clearError()
                                 password.forceActiveFocus()
                             }
                         }
@@ -145,32 +204,42 @@ Rectangle {
                 }
             }
 
+            // Password field with visibility toggle
             Rectangle {
                 width: parent.width
                 height: 44
                 radius: 12
                 color: root.mantle
-                border.width: 1
+                border.width: password.activeFocus ? 2 : 1
                 border.color: password.activeFocus ? root.lavender : root.surface0
 
                 TextInput {
                     id: password
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
                     anchors.leftMargin: 14
-                    anchors.rightMargin: 14
+                    anchors.rightMargin: 40
                     verticalAlignment: TextInput.AlignVCenter
                     color: root.text
                     font.family: root.fontFamily
                     font.pixelSize: 14
-                    echoMode: TextInput.Password
-                    passwordCharacter: "•"
+                    echoMode: root.passwordVisible ? TextInput.Normal : TextInput.Password
+                    passwordCharacter: "\u2022"
                     selectionColor: root.lavender
+                    selectByMouse: true
                     focus: true
 
+                    onTextChanged: {
+                        if (text.length > 0) clearError()
+                    }
+
+                    // Placeholder text
                     Text {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
-                        visible: password.text.length === 0 && !errorText.text
+                        visible: password.text.length === 0
                         color: root.subtext
                         opacity: 0.7
                         font.family: root.fontFamily
@@ -180,9 +249,34 @@ Rectangle {
 
                     Keys.onReturnPressed: root.attemptLogin()
                     Keys.onEnterPressed: root.attemptLogin()
+                    Keys.onEscapePressed: {
+                        password.text = ""
+                        clearError()
+                    }
+                }
+
+                // Visibility toggle (eye icon, Nerd Font glyphs)
+                MouseArea {
+                    id: passwordEye
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.rightMargin: 8
+                    width: 26
+                    height: 26
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.passwordVisible = !root.passwordVisible
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.passwordVisible ? "\u{f06f}" : "\u{f06e}"
+                        font.family: root.fontFamily
+                        font.pixelSize: 13
+                        color: root.subtext
+                    }
                 }
             }
 
+            // Error text
             Text {
                 id: errorText
                 width: parent.width
@@ -191,15 +285,40 @@ Rectangle {
                 font.family: root.fontFamily
                 font.pixelSize: 12
                 text: ""
-                visible: text.length > 0
+                visible: false
                 wrapMode: Text.WordWrap
             }
 
+            // Login button with loading state
             Rectangle {
+                id: loginButton
                 width: parent.width
                 height: 40
                 radius: 12
-                color: loginArea.containsMouse ? root.lavender : root.mauve
+                color: root.authenticating ? root.surface0 : root.mauve
+                opacity: root.authenticating ? 0.7 : 1
+
+                Behavior on color { ColorAnimation { duration: 150 } }
+
+                Rectangle {
+                    id: spinner
+                    anchors.centerIn: parent
+                    width: 18
+                    height: 18
+                    radius: 9
+                    visible: root.authenticating
+                    color: "transparent"
+                    border.width: 2
+                    border.color: root.crust
+
+                    RotationAnimator on rotation {
+                        from: 0
+                        to: 360
+                        duration: 800
+                        loops: Animation.Infinite
+                        running: spinner.visible
+                    }
+                }
 
                 Text {
                     anchors.centerIn: parent
@@ -207,14 +326,15 @@ Rectangle {
                     font.family: root.fontFamily
                     font.pixelSize: 13
                     font.bold: true
+                    visible: !root.authenticating
                     text: qsTr("Log in")
                 }
 
                 MouseArea {
-                    id: loginArea
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
+                    enabled: !root.authenticating
                     onClicked: root.attemptLogin()
                 }
             }
@@ -226,85 +346,282 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 28
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 26
+        spacing: 22
 
-        Text {
-            color: root.subtext
-            font.family: root.fontFamily
-            font.pixelSize: 12
-            text: "\u{f17c} " + (sessionModel.count > 0
-                  ? sessionModel.data(sessionModel.index(sessionIndex, 0), Qt.DisplayRole)
-                  : "session")
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: sessionIndex = (sessionIndex + 1) % Math.max(1, sessionModel.count)
+        // Session selector: one pill per installed session, selected highlighted
+        Row {
+            spacing: 8
+            visible: sessionModel.count > 0
+
+            Repeater {
+                model: sessionModel
+                delegate: Rectangle {
+                    property bool isSelected: index === root.sessionIdx
+
+                    height: 24
+                    width: sessionLabel.implicitWidth + 16
+                    radius: 6
+                    color: isSelected ? root.lavender : root.surface0
+                    border.width: isSelected ? 2 : 0
+                    border.color: root.lavender
+
+                    Text {
+                        id: sessionLabel
+                        anchors.centerIn: parent
+                        color: isSelected ? root.crust : root.subtext
+                        font.family: root.fontFamily
+                        font.pixelSize: 11
+                        text: sessionModel.data(sessionModel.index(index, 0), Qt.DisplayRole)
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.sessionIdx = index
+                    }
+                }
             }
         }
 
-        Text {
-            color: root.subtext
-            font.family: root.fontFamily
-            font.pixelSize: 12
-            text: "\u{f186}  suspend"
+        Item { width: 4; height: 1 }
+
+        // Suspend
+        Row {
+            spacing: 4
+            visible: sddm.canSuspend
+            Text {
+                color: root.subtext
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                text: "\u{f186}"
+            }
+            Text {
+                color: root.subtext
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                text: qsTr("Suspend")
+            }
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: sddm.suspend()
+                enabled: !root.powerCooldown
+                onClicked: { root.confirmKind = 1; dismissTimer.restart() }
             }
         }
 
-        Text {
-            color: root.subtext
-            font.family: root.fontFamily
-            font.pixelSize: 12
-            text: "\u{f021}  reboot"
+        // Reboot
+        Row {
+            spacing: 4
+            visible: sddm.canReboot
+            Text {
+                color: root.subtext
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                text: "\u{f021}"
+            }
+            Text {
+                color: root.subtext
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                text: qsTr("Reboot")
+            }
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: sddm.reboot()
+                enabled: !root.powerCooldown
+                onClicked: { root.confirmKind = 2; dismissTimer.restart() }
             }
         }
 
-        Text {
-            color: root.red
-            font.family: root.fontFamily
-            font.pixelSize: 12
-            text: "\u{f011}  shutdown"
+        // Shutdown
+        Row {
+            spacing: 4
+            visible: sddm.canPowerOff
+            Text {
+                color: root.red
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                text: "\u{f011}"
+            }
+            Text {
+                color: root.red
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                text: qsTr("Shutdown")
+            }
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
-                onClicked: sddm.powerOff()
+                enabled: !root.powerCooldown
+                onClicked: { root.confirmKind = 3; dismissTimer.restart() }
             }
         }
     }
 
-    // ── Auth ─────────────────────────────────────────────────────────────────
+    // ── Confirmation overlay for power actions ───────────────────────────────
+    Rectangle {
+        anchors.fill: parent
+        visible: root.showConfirm
+        color: "#e611111b"
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 320
+            height: 170
+            radius: 16
+            color: root.base
+            border.width: 1
+            border.color: root.surface0
+
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 40
+                spacing: 14
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    color: root.text
+                    font.family: root.fontFamily
+                    font.pixelSize: 15
+                    font.bold: true
+                    text: root.confirmKind === 1 ? qsTr("Suspend?")
+                        : root.confirmKind === 2 ? qsTr("Reboot?")
+                        : qsTr("Shutdown?")
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: root.subtext
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: root.confirmKind === 1 ? qsTr("System will enter low-power mode.")
+                        : root.confirmKind === 2 ? qsTr("System will restart now.")
+                        : qsTr("System will shut down completely.")
+                }
+
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 12
+
+                    Rectangle {
+                        width: 88
+                        height: 34
+                        radius: 8
+                        color: root.surface0
+
+                        Text {
+                            anchors.centerIn: parent
+                            color: root.subtext
+                            font.family: root.fontFamily
+                            font.pixelSize: 12
+                            text: qsTr("Cancel")
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { root.confirmKind = 0; dismissTimer.stop() }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 88
+                        height: 34
+                        radius: 8
+                        color: root.red
+
+                        Text {
+                            anchors.centerIn: parent
+                            color: root.crust
+                            font.family: root.fontFamily
+                            font.pixelSize: 12
+                            font.bold: true
+                            text: root.confirmKind === 1 ? qsTr("Suspend")
+                                : root.confirmKind === 2 ? qsTr("Reboot")
+                                : qsTr("Shutdown")
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.executePowerAction()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Keyboard shortcuts for user switching ────────────────────────────────
+    Keys.onLeftPressed: {
+        if (userModel.count > 1) {
+            root.userIndex = Math.max(0, root.userIndex - 1)
+            password.forceActiveFocus()
+        }
+    }
+    Keys.onRightPressed: {
+        if (userModel.count > 1) {
+            root.userIndex = Math.min(userModel.count - 1, root.userIndex + 1)
+            password.forceActiveFocus()
+        }
+    }
+
+    // ── Auth logic ───────────────────────────────────────────────────────────
     function attemptLogin() {
+        if (root.authenticating) return
+
         if (password.text.length === 0) {
-            errorText.text = qsTr("Enter your password")
+            showError(qsTr("Enter your password"))
+            password.focus = true
             return
         }
-        errorText.text = ""
-        sddm.login(
-            userModel.count > 0 ? userModel.data(userModel.index(userIndex, 0), Qt.UserRole + 1) : "",
-            password.text,
-            sessionIndex
-        )
+
+        root.authenticating = true
+        clearError()
+
+        var username = ""
+        if (userModel.count > 0) {
+            username = userModel.data(
+                userModel.index(root.userIndex, 0),
+                Qt.UserRole + 1
+            )
+        }
+
+        sddm.login(username, password.text, root.sessionIdx)
     }
 
+    function executePowerAction() {
+        var kind = root.confirmKind
+        root.confirmKind = 0
+        dismissTimer.stop()
+
+        root.powerCooldown = true
+        powerTimer.restart()
+
+        if (kind === 1) sddm.suspend()
+        else if (kind === 2) sddm.reboot()
+        else if (kind === 3) sddm.powerOff()
+    }
+
+    // ── SDDM signals ─────────────────────────────────────────────────────────
     Connections {
         target: sddm
+
         function onLoginSucceeded() {
-            errorText.text = ""
+            root.authenticating = false
         }
+
         function onLoginFailed() {
-            errorText.text = qsTr("Wrong password — try again")
+            root.authenticating = false
+            showError(qsTr("Wrong password — try again"))
             password.text = ""
             password.forceActiveFocus()
         }
+
         function onInformationMessage(message) {
-            errorText.text = message
+            root.authenticating = false
+            showError(message)
         }
     }
 }
