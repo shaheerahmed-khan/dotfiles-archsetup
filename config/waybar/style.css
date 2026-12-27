@@ -56,12 +56,14 @@ tooltip label {
 #privacy,
 #idle_inhibitor,
 #custom-notifications,
-#custom-power {
+#custom-power,
+#mpris,
+#tray {
     background: rgba(30, 30, 48, 0.82);
     color: #cdd6f4;
     padding: 1px 8px;
     margin: 3px 2px;
-    border-radius: 12px;
+    border-radius: 14px;
     border: 1px solid rgba(137, 180, 250, 0.18);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
     transition: all 0.35s cubic-bezier(0.25, 1, 0.5, 1);
@@ -78,7 +80,9 @@ tooltip label {
 #privacy:hover,
 #idle_inhibitor:hover,
 #custom-notifications:hover,
-#custom-power:hover {
+#custom-power:hover,
+#mpris:hover,
+#tray:hover {
     background: rgba(42, 42, 62, 0.90);
     border: 1px solid rgba(203, 166, 247, 0.55);
     padding: 1px 10px;

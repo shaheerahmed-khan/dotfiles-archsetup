@@ -17,7 +17,6 @@ hl.monitor({
 hl.on("hyprland.start", function ()
     hl.exec_cmd("hyprpaper")
     hl.exec_cmd("pidof hypridle >/dev/null || hypridle")
-    hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
     hl.exec_cmd("waybar")
@@ -44,14 +43,19 @@ hl.env("CLUTTER_BACKEND", "wayland")
 hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SCREENSHOTS_DIR", (os.getenv("HOME") or "") .. "/Pictures/Screenshots")
+-- Hybrid graphics (Intel UHD + NVIDIA T1200): VA-API decode runs on the iGPU
+-- through iHD, so video playback stays off the dGPU. `prime-run` (nvidia-utils)
+-- handles per-app offload for anything that genuinely needs the T1200.
+hl.env("LIBVA_DRIVER_NAME", "iHD")
+hl.env("NVD_BACKEND", "direct")
 
 -----------------------
 ---- LOOK AND FEEL ----
 -----------------------
 hl.config({
     general = {
-        gaps_in              = 6,
-        gaps_out             = 10,
+        gaps_in              = 4,
+        gaps_out             = 6,
         border_size          = 2,
         col = {
             active_border    = { colors = {"rgba(89b4faFF)", "rgba(cba6f7FF)"}, angle = 135 },
@@ -173,7 +177,10 @@ hl.config({
         sensitivity    = 0,
         accel_profile  = "flat",
         touchpad = {
-            natural_scroll = true,
+            natural_scroll        = true,
+            tap_to_click          = true,
+            disable_while_typing  = true,
+            clickfinger_behavior  = true,
         },
     },
 })
@@ -193,6 +200,13 @@ hl.gesture({
 hl.device({
     name        = "epic-mouse-v1",
     sensitivity = -0.5,
+})
+
+-- Laptop touchpad: keep pointer acceleration on so drag-panning covers distance
+-- without having to lift the finger. External mice keep the flat profile above.
+hl.device({
+    name         = "dll0945:00-04f3:311c-touchpad",
+    accel_profile = "adaptive",
 })
 
 ---------------------
@@ -240,7 +254,7 @@ hl.bind(mainMod .. " + J",         hl.dsp.layout("togglesplit"))
 hl.bind(mainMod .. " + SPACE",     hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind(mainMod .. " + T",         hl.dsp.exec_cmd("kitty -e tmux new-session -A -s main"))
 hl.bind(mainMod .. " + G",         hl.dsp.exec_cmd("xdg-open https://www.google.com"))
-hl.bind(mainMod .. " + SHIFT + G", hl.dsp.exec_cmd("hyprctl dispatch lockgroups toggle"))
+hl.bind(mainMod .. " + SHIFT + G", hl.dsp.group.toggle())
 
 -- Navigation (Focus)
 hl.bind(mainMod .. " + left",      hl.dsp.focus({ direction = "left" }))
@@ -362,3 +376,17 @@ hl.window_rule({ name = "opacity-cursor",    match = { class = "Cursor" }, opaci
 -- Terminal opacity
 hl.window_rule({ name = "opacity-kitty",     match = { class = "kitty" }, opacity = 0.82 })
 hl.window_rule({ name = "opacity-alacritty", match = { class = "Alacritty" }, opacity = 0.82 })
+
+-----------------------
+---- WORKSPACES -------
+-----------------------
+
+-- Workspaces 1-3 always exist on the laptop panel, so the bar never shifts and
+-- each workspace keeps a stable identity across sessions.
+hl.workspace_rule({ workspace = "1", monitor = "eDP-1", persistent = true, default = true })
+hl.workspace_rule({ workspace = "2", monitor = "eDP-1", persistent = true })
+hl.workspace_rule({ workspace = "3", monitor = "eDP-1", persistent = true })
+
+-- Apps reopen where they belong instead of piling onto the active workspace.
+hl.window_rule({ name = "ws-firefox", match = { class = "firefox" }, workspace = "2" })
+hl.window_rule({ name = "ws-code",    match = { class = "Code" },    workspace = "3" })

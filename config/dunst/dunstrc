@@ -17,7 +17,7 @@
     icon_corner_radius = 10
     icon_corners = all
     indicate_hidden = yes
-    transparency = 0
+    transparency = 12
     separator_height = 2
     padding = 14
     horizontal_padding = 16
@@ -28,7 +28,7 @@
     separator_color = frame
     sort = yes
     idle_threshold = 120
-    font = "JetBrainsMono Nerd Font 10"
+    font = "JetBrainsMono Nerd Font 12"
     line_height = 0
     markup = full
     format = "<b>%s</b>\n%b"
@@ -76,7 +76,7 @@
 [urgency_normal]
     background = "#1e1e2e"
     foreground = "#cdd6f4"
-    frame_color = "#b4befe"
+    frame_color = "#89b4fa"
     timeout = 10
     default_icon = dialog-information
 

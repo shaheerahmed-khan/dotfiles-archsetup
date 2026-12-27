@@ -35,13 +35,13 @@ if [ -n "$WEATHER_JSON" ] && echo "$WEATHER_JSON" | grep -q '"current_condition"
         *Fog*|*Mist*|*Haze*) ICON="󰖑" ;;
     esac
 
-    OUT="{\"text\": \"$ICON ${TEMP_C}°C\", \"tooltip\": \"Condition: $WEATHER_DESC\\nFeels like: ${FEELS_C}°C\\nHumidity: ${HUMIDITY}%\\nWind: ${WIND_KMPH} km/h\", \"class\": \"weather\"}"
+    OUT="{\"text\": \"$ICON ${TEMP_C}°C\", \"tooltip\": \"Condition: $WEATHER_DESC\\nFeels like: ${FEELS_C}°C\\nHumidity: ${HUMIDITY}%\\nWind: ${WIND_KMPH} km/h\"}"
     echo "$OUT" > "$CACHE_FILE"
     printf '%s\n' "$OUT" 2>/dev/null
 else
     if [ -f "$CACHE_FILE" ]; then
         cat "$CACHE_FILE"
     else
-        echo "{\"text\": \"󰖐 --°C\", \"tooltip\": \"Weather unavailable\", \"class\": \"weather\"}"
+        echo "{\"text\": \"󰖐 --°C\", \"tooltip\": \"Weather unavailable\"}"
     fi
 fi

@@ -332,12 +332,13 @@ require("lazy").setup({
       {
         "williamboman/mason-lspconfig.nvim",
         opts = {
+          -- ts_ls, pyright, rust_analyzer, gopls and lua_ls are provided by
+          -- pacman; Mason only installs the servers the system lacks.
           ensure_installed = {
-            "ts_ls", "pyright", "rust_analyzer", "gopls",
             "clangd", "html", "cssls", "jsonls", "yamlls",
-            "bashls", "dockerls", "lua_ls",
+            "bashls", "dockerls",
           },
-          automatic_installation = true,
+          automatic_installation = false,
         },
       },
       "hrsh7th/nvim-cmp",

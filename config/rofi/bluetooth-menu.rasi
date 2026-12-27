@@ -25,7 +25,8 @@ element {
     padding:            10px 14px;
 }
 
-element.selected {
-    background-color:   rgba(137, 180, 250, 18%);
-    text-color:         @blue;
+/* this menu's selection accent (the shared element.selected rule lives in config.rasi) */
+* {
+    selected-tint:      rgba(137, 180, 250, 18%);
+    selected-fg:        @blue;
 }

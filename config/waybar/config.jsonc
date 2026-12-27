@@ -282,7 +282,7 @@
         "format": "󰐥",
         "tooltip": true,
         "tooltip-format": "Power Menu\nClick for Session & Power options",
-        "on-click": "$HOME/.config/waybar/scripts/power-menu.sh"
+        "on-click": "$HOME/.config/rofi/scripts/power-menu.sh"
     },
 
     "privacy": {

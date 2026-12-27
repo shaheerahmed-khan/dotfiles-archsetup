@@ -30,7 +30,8 @@ element {
     border-radius:      8px;
 }
 
-element.selected {
-    background-color:   rgba(137, 180, 250, 22%);
-    text-color:         @blue;
+/* this menu's selection accent (the shared element.selected rule lives in config.rasi) */
+* {
+    selected-tint:      rgba(137, 180, 250, 22%);
+    selected-fg:        @blue;
 }

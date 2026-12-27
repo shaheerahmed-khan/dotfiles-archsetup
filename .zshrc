@@ -78,6 +78,20 @@ zstyle ':completion:*:*:kill:*:processes' list-colors '=(#b) #0=0;type=service;f
 zstyle ':completion:*:sudo:*' command-path /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin /usr/bin/core_perl
 zstyle ':completion:*' rehash true
 
+# ── fzf-tab ───────────────────────────────────────────────
+# Swaps the plain completion menu for an fzf picker (files, dirs, git refs,
+# kill targets). Must be sourced after compinit; guarded by a tty like the fzf
+# key-bindings below, because `zle -N` fails without one.
+if [[ -t 0 && -t 1 && -f ~/.zsh/plugins/fzf-tab/fzf-tab.zsh ]]; then
+  source ~/.zsh/plugins/fzf-tab/fzf-tab.zsh
+  # match the Catppuccin/Mocha look of FZF_DEFAULT_OPTS
+  zstyle ':fzf-tab:*' fzf-flags --height=60% --border=rounded
+  zstyle ':fzf-tab:*' fzf-bindings 'tab:accept'
+  zstyle ':fzf-tab:*' continuous-trigger '/'
+  zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --tree --icons --level=2 $realpath 2>/dev/null | head -60'
+  zstyle ':fzf-tab:complete:git-(add|diff|restore|checkout):*' fzf-preview 'git diff --color=always $word 2>/dev/null | head -100'
+fi
+
 # ── Autosuggestions ───────────────────────────────────────
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#6c7086'
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
@@ -113,27 +127,6 @@ bindkey '^[[Z' reverse-menu-complete
 bindkey '^U' backward-kill-line
 bindkey '^K' kill-line
 
-# ── Syntax highlighting (must load last) ──────────────────
-for _p in /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
-          ~/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
-  [[ -f $_p ]] && { source $_p; break }
-done
-ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets pattern cursor)
-typeset -A ZSH_HIGHLIGHT_STYLES
-ZSH_HIGHLIGHT_STYLES[command]='fg=#89b4fa,bold'
-ZSH_HIGHLIGHT_STYLES[builtin]='fg=#89b4fa,bold'
-ZSH_HIGHLIGHT_STYLES[alias]='fg=#a6e3a1'
-ZSH_HIGHLIGHT_STYLES[function]='fg=#a6e3a1'
-ZSH_HIGHLIGHT_STYLES[hashed-command]='fg=#a6e3a1'
-ZSH_HIGHLIGHT_STYLES[path]='fg=#f5e0dc'
-ZSH_HIGHLIGHT_STYLES[globbing]='fg=#f9e2af'
-ZSH_HIGHLIGHT_STYLES[options]='fg=#fab387'
-ZSH_HIGHLIGHT_STYLES[unknown-token]='fg=#f38ba8,bold'
-ZSH_HIGHLIGHT_STYLES[reserved-word]='fg=#cba6f7'
-ZSH_HIGHLIGHT_STYLES[single-quoted-argument]='fg=#a6e3a1'
-ZSH_HIGHLIGHT_STYLES[double-quoted-argument]='fg=#a6e3a1'
-ZSH_HIGHLIGHT_STYLES[comment]='fg=#6c7086'
-ZSH_HIGHLIGHT_STYLES[cursor]='fg=#11111b'
 
 # ── Aliases: shortcuts, never definitions ────────────────────────────────
 # Canon: ~/AI-OS/Tools/Cheatsheets/COMMAND-CANON.md
@@ -265,6 +258,18 @@ alias vim='nvim'
 alias v='nvim'
 alias vf='nvim $(fzf)'
 alias yz='yazi'
+
+# `y` opens yazi and leaves the shell in the directory you quit from, so the
+# terminal follows your browsing instead of staying put (yazi --cwd-file).
+y() {
+  local tmp cwd
+  tmp="$(mktemp -t yazi-cwd.XXXXXX)"
+  yazi "$@" --cwd-file="$tmp"
+  if cwd="$(command cat -- "$tmp" 2>/dev/null)" && [ -n "$cwd" ] && [ "$cwd" != "$PWD" ]; then
+    builtin cd -- "$cwd"
+  fi
+  rm -f -- "$tmp"
+}
 alias tt='tmux attach -t 0 || tmux new-session'
 alias tn='tmux new-session -s'
 alias serve='python3 -m http.server 8000'
@@ -358,23 +363,15 @@ path_add "$HOME/go/bin"
 path_add "$HOME/.local/share/pnpm/bin"
 
 # ── Environment ───────────────────────────────────────────
-export EDITOR='nvim'
-export VISUAL='nvim'
-export PAGER='less'
-export LESS='-R -F -X -i -M'
-export MANPAGER='sh -c "col -bx | bat -l man -p"'
-export LANG=en_US.UTF-8
-export TMPDIR=/tmp
+# EDITOR/VISUAL/PAGER/LESS/MANPAGER/LANG/TMPDIR/UV_CACHE_DIR/STARSHIP_CONFIG
+# live in ~/.zshenv so non-interactive shells (scripts, ssh host cmd, systemd
+# --user) see them too. Only interactive-only state is set here.
 export GPG_TTY=$(tty 2>/dev/null || echo)
-export STARSHIP_CONFIG="$HOME/.config/starship.toml"
 
 # ── fnm (Fast Node Manager) ───────────────────────────────
 if command -v fnm >/dev/null 2>&1; then
   eval "$(fnm env --use-on-cd --shell zsh)"
 fi
-
-# ── uv ────────────────────────────────────────────────────
-export UV_CACHE_DIR="$HOME/.cache/uv"
 
 # ── FZF ───────────────────────────────────────────────────
 export FZF_DEFAULT_OPTS=" \
@@ -451,3 +448,28 @@ alias labcd='cd ~/dev/personal/cyber'
 gem_user_bin="$(ruby -e "puts Gem.user_dir" 2>/dev/null)/bin"
 [[ -d "$gem_user_bin" ]] && path_add "$gem_user_bin"
 unset gem_user_bin
+
+# notify when a newer kernel is installed than the running one
+[ -x ~/.local/bin/reboot-check.sh ] && source ~/.local/bin/reboot-check.sh
+
+# ── Syntax highlighting (must load last) ──────────────────
+for _p in /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+          ~/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh; do
+  [[ -f $_p ]] && { source $_p; break }
+done
+ZSH_HIGHLIGHT_HIGHLIGHTERS=(main brackets pattern cursor)
+typeset -A ZSH_HIGHLIGHT_STYLES
+ZSH_HIGHLIGHT_STYLES[command]='fg=#89b4fa,bold'
+ZSH_HIGHLIGHT_STYLES[builtin]='fg=#89b4fa,bold'
+ZSH_HIGHLIGHT_STYLES[alias]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[function]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[hashed-command]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[path]='fg=#f5e0dc'
+ZSH_HIGHLIGHT_STYLES[globbing]='fg=#f9e2af'
+ZSH_HIGHLIGHT_STYLES[options]='fg=#fab387'
+ZSH_HIGHLIGHT_STYLES[unknown-token]='fg=#f38ba8,bold'
+ZSH_HIGHLIGHT_STYLES[reserved-word]='fg=#cba6f7'
+ZSH_HIGHLIGHT_STYLES[single-quoted-argument]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[double-quoted-argument]='fg=#a6e3a1'
+ZSH_HIGHLIGHT_STYLES[comment]='fg=#6c7086'
+ZSH_HIGHLIGHT_STYLES[cursor]='fg=#11111b'

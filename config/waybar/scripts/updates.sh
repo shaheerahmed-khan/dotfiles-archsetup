@@ -48,13 +48,13 @@ if total > 0:
 
     out = {
         "text": "󰏗 {0}".format(total),
-        "tooltip": "\\n".join(tooltip_lines),
+        "tooltip": "\n".join(tooltip_lines),
         "class": "updates"
     }
 else:
     out = {
         "text": "󰅕 0",
-        "tooltip": "System is up to date\\n\\nLeft-Click: Check for updates",
+        "tooltip": "System is up to date\n\nLeft-Click: Check for updates",
         "class": "updated"
     }
 

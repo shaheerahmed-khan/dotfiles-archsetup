@@ -1,5 +1,5 @@
 configuration {
-    modi: "drun,run,window,ssh,keys,filebrowser";
+    modi: "drun,run,window,ssh,keys";
     icon-theme: "Papirus-Dark";
     show-icons: true;
     terminal: "kitty";
@@ -13,7 +13,6 @@ configuration {
     display-window: " 󰕰  Windows";
     display-ssh: " 󰢹  SSH";
     display-keys: " 󰌌  Keys";
-    display-filebrowser: " 󰉋  Files";
     sidebar-mode: true;
     click-to-exit: true;
     keyboard-navigation: true;
@@ -48,11 +47,16 @@ configuration {
 
     text-muted:           rgba(108, 112, 134, 100%);
 
+    /* Selection highlight. Submenu themes override both tokens with their own
+       accent so the element.selected rule below is written once, not 8x. */
+    selected-tint:        rgba(137, 180, 250, 22%);
+    selected-fg:          @blue;
+
     normal-background:    transparent;
     normal-foreground:    @foreground;
 
-    selected-normal-background: rgba(137, 180, 250, 22%);
-    selected-normal-foreground: @blue;
+    selected-normal-background: @selected-tint;
+    selected-normal-foreground: @selected-fg;
 
     active-background:    rgba(137, 180, 250, 12%);
     active-foreground:    @blue;
@@ -87,7 +91,7 @@ window {
     background-color: @background;
     border:             2;
     border-color:       @border-glow;
-    border-radius:      22px;
+    border-radius:      14px;
     padding:            0;
     width:              44%;
     location:           center;
@@ -108,7 +112,7 @@ inputbar {
     padding:            12px 14px 12px 12px;
     margin:             12px 12px 8px 12px;
     background-color:   @surface-1;
-    border-radius:      16px;
+    border-radius:      12px;
     border:             1;
     border-color:       @border-glow;
 }
@@ -197,6 +201,11 @@ element.normal.urgent {
 element.normal.active {
     background-color:   @active-background;
     text-color:         @active-foreground;
+}
+
+element.selected {
+    background-color:   @selected-tint;
+    text-color:         @selected-fg;
 }
 
 element.selected.normal {

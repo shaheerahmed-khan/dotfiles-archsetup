@@ -22,12 +22,13 @@ link() {
     echo "linked: $dst -> $src"
 }
 
-for f in .zshrc .bashrc .bash_profile .profile .tmux.conf .gitconfig; do
+for f in .zshrc .zshenv .bashrc .bash_profile .profile .tmux.conf .gitconfig; do
     link "$f" "$HOME/$f"
 done
 
 for d in alacritty bat dunst environment.d fastfetch fish gtk-3.0 gtk-4.0 htop \
-         hypr kitty lazygit nvim obsidian oh-my-posh rofi Thunar waybar xfce4; do
+         hypr kitty lazygit nvim obsidian oh-my-posh rofi Thunar waybar xfce4 \
+         xdg-desktop-portal; do
     link "config/$d" "$HOME/.config/$d"
 done
 
