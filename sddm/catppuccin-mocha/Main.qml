@@ -371,7 +371,7 @@ Rectangle {
                         color: isSelected ? root.crust : root.subtext
                         font.family: root.fontFamily
                         font.pixelSize: 11
-                        text: sessionModel.data(sessionModel.index(index, 0), Qt.DisplayRole)
+                        text: model.name
                     }
 
                     MouseArea {
@@ -386,21 +386,28 @@ Rectangle {
         Item { width: 4; height: 1 }
 
         // Suspend
-        Row {
-            spacing: 4
+        Item {
+            width: suspendRow.implicitWidth
+            height: suspendRow.implicitHeight
             visible: sddm.canSuspend
-            Text {
-                color: root.subtext
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                text: "\u{f186}"
+
+            Row {
+                id: suspendRow
+                spacing: 4
+                Text {
+                    color: root.subtext
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: "\u{f186}"
+                }
+                Text {
+                    color: root.subtext
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: qsTr("Suspend")
+                }
             }
-            Text {
-                color: root.subtext
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                text: qsTr("Suspend")
-            }
+
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
@@ -410,21 +417,28 @@ Rectangle {
         }
 
         // Reboot
-        Row {
-            spacing: 4
+        Item {
+            width: rebootRow.implicitWidth
+            height: rebootRow.implicitHeight
             visible: sddm.canReboot
-            Text {
-                color: root.subtext
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                text: "\u{f021}"
+
+            Row {
+                id: rebootRow
+                spacing: 4
+                Text {
+                    color: root.subtext
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: "\u{f021}"
+                }
+                Text {
+                    color: root.subtext
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: qsTr("Reboot")
+                }
             }
-            Text {
-                color: root.subtext
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                text: qsTr("Reboot")
-            }
+
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
@@ -434,21 +448,28 @@ Rectangle {
         }
 
         // Shutdown
-        Row {
-            spacing: 4
+        Item {
+            width: powerRow.implicitWidth
+            height: powerRow.implicitHeight
             visible: sddm.canPowerOff
-            Text {
-                color: root.red
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                text: "\u{f011}"
+
+            Row {
+                id: powerRow
+                spacing: 4
+                Text {
+                    color: root.red
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: "\u{f011}"
+                }
+                Text {
+                    color: root.red
+                    font.family: root.fontFamily
+                    font.pixelSize: 12
+                    text: qsTr("Shutdown")
+                }
             }
-            Text {
-                color: root.red
-                font.family: root.fontFamily
-                font.pixelSize: 12
-                text: qsTr("Shutdown")
-            }
+
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
