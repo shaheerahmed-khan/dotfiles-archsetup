@@ -789,11 +789,30 @@ def _git(repo: Path, *cmd: str) -> tuple[int, str]:
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
+_OFFLINE_PATTERNS = (
+    "could not resolve host",
+    "temporary failure in name resolution",
+    "network is unreachable",
+    "connection timed out",
+    "connection refused",
+    "failed to connect",
+    "operation timed out",
+    "no such host",
+)
+
+
+def _is_offline(out: str) -> bool:
+    low = out.lower()
+    return any(p in low for p in _OFFLINE_PATTERNS)
+
+
 def cmd_sync(args) -> int:
     """Carry the shared memory between the Windows boot and this one.
 
     Append-only state means a rebase can always be resolved; if it cannot, the
     rebase is aborted and a notice is written instead of a half-merged vault.
+    An offline host is not a conflict: skip quietly so boot-timer runs do not
+    fail systemd units or litter the vault with SYNC-CONFLICT.md.
     """
     host = os.uname().nodename if hasattr(os, "uname") else os.environ.get("COMPUTERNAME", "host")
     stamp = dt.datetime.now().isoformat(timespec="seconds")
@@ -805,20 +824,29 @@ def cmd_sync(args) -> int:
         rc, out = _git(repo, "pull", "--rebase", "--autostash", "--quiet")
         if rc != 0:
             _git(repo, "rebase", "--abort")
+            if _is_offline(out):
+                print(f"  {repo.name:<22} offline — sync skipped")
+                continue
             notice = repo / "SYNC-CONFLICT.md"
-            notice.write_text(
+            write_stable(
+                notice,
                 f"# Sync conflict — {stamp}\n\n"
                 f"`lab sync` could not fast-forward this vault automatically.\n\n"
                 f"```\n{out[:2000]}\n```\n\n"
-                "Resolve by hand: `git -C \"%s\" status`, fix the listed files, then `lab sync`.\n" % repo
+                "Resolve by hand: `git -C \"%s\" status`, fix the listed files, then `lab sync`.\n" % repo,
             )
             print(f"  {repo.name:<22} CONFLICT → see {notice.name}")
             rc_all = 1
             continue
-        _, dirty = _git(repo, "status", "--porcelain")
+        notice = repo / "SYNC-CONFLICT.md"
+        if notice.exists():
+            tracked = _git(repo, "ls-files", "--error-unmatch", "SYNC-CONFLICT.md")[0] == 0
+            if not tracked:
+                notice.unlink(missing_ok=True)
+        _, dirty = _git(repo, "status", "--porcelain", "--", ".", ":(exclude)SYNC-CONFLICT.md")
         n = len([ln for ln in dirty.splitlines() if ln.strip()])
         if n:
-            _git(repo, "add", "-A")
+            _git(repo, "add", "-A", "--", ".", ":(exclude)SYNC-CONFLICT.md")
             rc, out = _git(repo, "commit", "-q", "-m", f"vault: autosync {host} {stamp}")
             if rc != 0:
                 print(f"  {repo.name:<22} commit failed: {out[:120]}")
@@ -864,8 +892,10 @@ def kernel_block() -> str:
         "",
         "## Cyber lab (this host)",
         "",
-        "`cyberlab` is the lab CLI (`~/dev/personal/cyber/bin/cyberlab`). The learning "
-        "engine keeps the bare name `lab`; the range is `cyberlab` — do not conflate them.",
+        (
+            "`cyberlab` is the lab CLI (`~/dev/personal/cyber/bin/cyberlab`). The learning "
+            "engine keeps the bare name `lab`; the range is `cyberlab` — do not conflate them."
+        ),
         "- `cyberlab doctor` — lab health (range, VMs, tunnel, tooling)",
         "- `cyberlab attack` — the Kali VM attack box (spawns on first use, ssh in)",
         "- `cyberlab vpn route up|down|status` — VM egress to THM/HTB (needs root)",

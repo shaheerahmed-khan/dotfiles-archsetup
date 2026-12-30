@@ -38,6 +38,12 @@ link "config/mimeapps.list/mimeapps.list" "$HOME/.config/mimeapps.list"
 # Qt file-dialog state and Dolphin's file-manager settings
 link "config/QtProject.conf" "$HOME/.config/QtProject.conf"
 link "config/dolphinrc" "$HOME/.config/dolphinrc"
+# KDE / Qt apps (Dolphin): colour scheme, icon theme and fonts. Without a
+# kdeglobals KDE falls back to Breeze Light, which reads as dark-on-dark next
+# to the Kvantum widget style.
+link "config/kdeglobals" "$HOME/.config/kdeglobals"
+link "config/color-schemes/CatppuccinMochaBlue.colors" \
+     "$HOME/.local/share/color-schemes/CatppuccinMochaBlue.colors"
 # AI CLI (opencode): config, the shared skill library and the vault plugin.
 # node_modules, package.json and lockfiles stay untracked - they are runtime
 # state, and the plugin tree holds no secrets.

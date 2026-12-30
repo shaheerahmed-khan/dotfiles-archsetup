@@ -1,0 +1,16 @@
+[General]
+ColorScheme=CatppuccinMochaBlue
+Name=Catppuccin Mocha Blue
+font=JetBrainsMono Nerd Font,12,-1,5,50,0,0,0,0,0
+fixed=JetBrainsMono Nerd Font,12,-1,5,50,0,0,0,0,0
+menuFont=JetBrainsMono Nerd Font,12,-1,5,50,0,0,0,0,0
+toolBarFont=JetBrainsMono Nerd Font,12,-1,5,50,0,0,0,0,0
+smallestReadableFont=JetBrainsMono Nerd Font,10,-1,5,50,0,0,0,0,0
+
+[KDE]
+contrast=4
+SingleClick=false
+widgetStyle=kvantum
+
+[Icons]
+Theme=Papirus-Dark
