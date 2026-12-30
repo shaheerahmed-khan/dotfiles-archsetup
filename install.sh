@@ -16,7 +16,6 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 MAUVE='\033[0;35m'
 TEAL='\033[0;36m'
-LAVENDER='\033[0;95m'
 NC='\033[0m'
 BOLD='\033[1m'
 
@@ -90,13 +89,13 @@ detect_hardware() {
 
   # GPU
   GPU_INFO=$(lspci | grep -iE "VGA|3D|Display" | head -1)
-  if echo "$GPU_INFO" | grep -qi "intel"; then
+  if grep -qi "intel" <<<"$GPU_INFO"; then
     GPU_TYPE="intel"
     GPU_NAME=$(echo "$GPU_INFO" | sed 's/.*: //')
-  elif echo "$GPU_INFO" | grep -qi "nvidia"; then
+  elif grep -qi "nvidia" <<<"$GPU_INFO"; then
     GPU_TYPE="nvidia"
     GPU_NAME=$(echo "$GPU_INFO" | sed 's/.*: //')
-  elif echo "$GPU_INFO" | grep -qi "amd\|radeon"; then
+  elif grep -qi "amd\|radeon" <<<"$GPU_INFO"; then
     GPU_TYPE="amd"
     GPU_NAME=$(echo "$GPU_INFO" | sed 's/.*: //')
   else
@@ -206,25 +205,21 @@ configure_intelligently() {
     nvidia)
       SHADOW_ENABLED="true"
       SHADOW_RANGE="10"
-      SHADOW_BLUR="true"
       ok "Shadows: Enhanced (dedicated GPU)"
       ;;
     amd)
       SHADOW_ENABLED="true"
       SHADOW_RANGE="8"
-      SHADOW_BLUR="true"
       ok "Shadows: Standard (AMD GPU)"
       ;;
     intel)
       SHADOW_ENABLED="true"
       SHADOW_RANGE="6"
-      SHADOW_BLUR="false"
       ok "Shadows: Lightweight (integrated GPU)"
       ;;
     *)
       SHADOW_ENABLED="true"
       SHADOW_RANGE="6"
-      SHADOW_BLUR="false"
       ok "Shadows: Lightweight (unknown GPU)"
       ;;
   esac
@@ -267,16 +262,14 @@ configure_intelligently() {
 
   # ── Laptop-specific settings ──
   if $IS_LAPTOP; then
-    LAPTOP_OPTIMIZATIONS=true
     ok "Laptop mode: battery optimization, touchpad, brightness keys enabled"
   else
-    LAPTOP_OPTIMIZATIONS=false
     ok "Desktop mode: performance-first, no battery management"
   fi
 
   # ── Microcode ──
   MICROCODE="intel-ucode"
-  if echo "$CPU_VENDOR" | grep -qi "amd"; then
+  if grep -qi "amd" <<<"$CPU_VENDOR"; then
     MICROCODE="amd-ucode"
   fi
   ok "Microcode: $MICROCODE"

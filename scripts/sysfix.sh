@@ -41,7 +41,6 @@ done
 
 [[ $EUID -eq 0 ]] || { echo "run me with sudo"; exit 1; }
 [[ -n "${SUDO_USER:-}" ]] && REAL_USER="$SUDO_USER" || REAL_USER="$(id -un 1000 2>/dev/null || echo phoenix)"
-REAL_HOME="$(getent passwd "$REAL_USER" | cut -d: -f6)"
 
 c_ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; }
 c_warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
@@ -79,7 +78,7 @@ else
   c_ok "system up to date"
 fi
 TIER1=(cpupower thermald usbutils dmidecode dosfstools ntfs-3g gptfdisk libva-utils stow)
-TIER1=($(for p in "${TIER1[@]}"; do pacman -Qq "$p" &>/dev/null || echo "$p"; done))
+mapfile -t TIER1 < <(for p in "${TIER1[@]}"; do pacman -Qq "$p" &>/dev/null || echo "$p"; done)
 
 SEC=(nmap wireshark-cli sqlmap nikto hashcat john)
 VM=(qemu-full libvirt virt-manager virt-viewer)
@@ -91,7 +90,7 @@ WANT=("${TIER1[@]}")
 (( TIER_VM ))   && WANT+=("${VM[@]}")
 (( TIER_DB ))   && WANT+=("${DB[@]}")
 (( TIER_APPS )) && WANT+=("${APPS[@]}")
-WANT=($(printf '%s\n' "${WANT[@]}" | awk 'NF' | sort -u))
+mapfile -t WANT < <(printf '%s\n' "${WANT[@]}" | awk 'NF' | sort -u)
 
 if (( ${#WANT[@]} )); then
   c_warn "installing ${#WANT[@]}: ${WANT[*]}"
@@ -106,7 +105,7 @@ pacman -Qq btrfs-progs &>/dev/null || c_skip "btrfs-progs skipped: / is ext4 (fs
 # ─────────────────────────────────────────────────────────────────────
 head1 "3/8  AUR themes declared in install.sh"
 AUR=(catppuccin-gtk-theme-mocha catppuccin-cursors-mocha kvantum-theme-catppuccin-git)
-AURMISS=($(for p in "${AUR[@]}"; do pacman -Qq "$p" &>/dev/null || echo "$p"; done))
+mapfile -t AURMISS < <(for p in "${AUR[@]}"; do pacman -Qq "$p" &>/dev/null || echo "$p"; done)
 if (( TIER_AUR )) && (( ${#AURMISS[@]} )); then
   if command -v yay &>/dev/null; then
     c_warn "building as $REAL_USER: ${AURMISS[*]}"

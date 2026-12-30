@@ -185,3 +185,49 @@ alias ports="ss -tulanp"
 alias myip="curl -s https://ipinfo.io/json | bat -l json"
 alias bench="python3 -c 'import time; t0=time.time(); sum(i*i for i in range(20000000)); print(f\"CPU Compute: {time.time()-t0:.3f}s\")'"
 
+
+# Quick terminal typing warmup (usage: drill [linux|git|net|code|all])
+drill() {
+  local dir="$HOME/.local/share/typing-drills"
+  local topic="${1:-all}"
+  local tmp="/tmp/ttyper_session.txt"
+
+  if [[ "$topic" == "all" ]]; then
+    cat "$dir"/*.txt | shuf -n 8 > "$tmp"
+  elif [[ -f "$dir/$topic.txt" ]]; then
+    shuf "$dir/$topic.txt" > "$tmp"
+  else
+    echo "Available topics: linux, git, net, code, all"
+    return 1
+  fi
+
+  ttyper "$tmp"
+}
+
+# cxx — compile and run a single C++ file in one step.
+#   cxx main.cpp              g++ -std=c++17 -Wall -Wextra, then ./a.out
+#   cxx -d main.cpp           debug build (-g -O0), run under gdb
+#   cxx -n main.cpp           compile only
+# The binary is always ./a.out, so the habit from hand-typed
+# `g++ file.cpp && ./a.out` still applies.
+cxx() {
+  local dbg=0 run_it=1
+  while [[ $1 == -* ]]; do
+    case $1 in
+      -d) dbg=1 ;;
+      -n) run_it=0 ;;
+      -h|--help) echo "usage: cxx [-d] [-n] file.cpp [args...]" >&2; return 0 ;;
+      *) echo "cxx: unknown flag $1 (try -h)" >&2; return 2 ;;
+    esac
+    shift
+  done
+  local src=$1; shift
+  if [[ -z $src || ! -f $src ]]; then
+    echo "usage: cxx [-d] [-n] file.cpp [args...]" >&2; return 2
+  fi
+  local flags=(-std=c++17 -Wall -Wextra)
+  (( dbg )) && flags+=(-g -O0)
+  g++ "${flags[@]}" "$src" -o a.out || return $?
+  (( run_it )) || return 0
+  if (( dbg )); then gdb -q ./a.out; else ./a.out "$@"; fi
+}

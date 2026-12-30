@@ -32,6 +32,18 @@ jobs:
           bash -n root-setup.sh
           bash -n scripts/*.sh
 
+      # `bash -n` only proves the file parses. The warnings below are real
+      # defects: SC2337 catches `cmd | grep -q` races under `set -o pipefail`
+      # (grep exits early, upstream gets SIGPIPE, the whole pipeline reports
+      # failure even though the match succeeded), and SC2046/SC2155 catch
+      # unquoted expansions and masked return values. The runner image ships
+      # shellcheck; apt-get is the fallback if that ever changes.
+      - name: shell scripts lint (shellcheck)
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+          shellcheck -S warning $(git ls-files '*.sh')
+          echo "shellcheck clean"
+
       - uses: actions/setup-node@v5
         with:
           node-version: '22'

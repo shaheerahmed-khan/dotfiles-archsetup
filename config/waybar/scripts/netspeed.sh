@@ -20,9 +20,9 @@ format_speed() {
     fi
 }
 
-read -r RX1 TX1 <<< $(get_bytes "$INTERFACE")
+read -r RX1 TX1 <<< "$(get_bytes "$INTERFACE")"
 sleep 1
-read -r RX2 TX2 <<< $(get_bytes "$INTERFACE")
+read -r RX2 TX2 <<< "$(get_bytes "$INTERFACE")"
 
 RX_RATE=$(( (RX2 - RX1) ))
 TX_RATE=$(( (TX2 - TX1) ))

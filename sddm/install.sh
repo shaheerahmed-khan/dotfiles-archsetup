@@ -33,7 +33,7 @@ done
 
 if [ -n "$QMLLINT" ]; then
     LINT="$("$QMLLINT" "$THEME_SRC/Main.qml" 2>&1 || true)"
-    if printf '%s\n' "$LINT" | grep -qiE "Syntax error|is not a type|failed to import|module .* is not installed"; then
+    if grep -qiE "Syntax error|is not a type|failed to import|module .* is not installed" <<<"$LINT"; then
         echo "theme failed its QML lint — refusing to install:" >&2
         printf '%s\n' "$LINT" | grep -iE "Syntax error|is not a type|failed to import|not installed" >&2
         exit 1

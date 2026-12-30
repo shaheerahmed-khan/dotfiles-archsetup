@@ -375,11 +375,11 @@ detect_hardware() {
 
   if command -v lspci >/dev/null 2>&1; then
     GPU_INFO=$(lspci | grep -iE 'VGA|3D|Display' | head -1 || true)
-    if echo "$GPU_INFO" | grep -qi intel; then
+    if grep -qi intel <<<"$GPU_INFO"; then
       GPU_TYPE="intel"
-    elif echo "$GPU_INFO" | grep -qi nvidia; then
+    elif grep -qi nvidia <<<"$GPU_INFO"; then
       GPU_TYPE="nvidia"
-    elif echo "$GPU_INFO" | grep -qiE 'amd|radeon'; then
+    elif grep -qiE 'amd|radeon' <<<"$GPU_INFO"; then
       GPU_TYPE="amd"
     fi
     GPU_NAME=$(echo "$GPU_INFO" | sed 's/.*: //' || true)
@@ -395,7 +395,7 @@ detect_hardware() {
       else
         STORAGE_TYPE="SSD"
       fi
-    elif echo "${ROOT_SOURCE:-}" | grep -q nvme; then
+    elif grep -q nvme <<<"${ROOT_SOURCE:-}"; then
       STORAGE_TYPE="NVMe"
     fi
   fi
@@ -425,9 +425,9 @@ detect_hardware() {
     done
   fi
 
-  if echo "$CPU_VENDOR" | grep -qi amd; then
+  if grep -qi amd <<<"$CPU_VENDOR"; then
     MICROCODE="amd-ucode"
-  elif echo "$CPU_VENDOR" | grep -qi intel; then
+  elif grep -qi intel <<<"$CPU_VENDOR"; then
     MICROCODE="intel-ucode"
   fi
 

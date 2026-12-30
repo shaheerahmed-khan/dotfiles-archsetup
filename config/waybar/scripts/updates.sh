@@ -13,8 +13,9 @@ if [ -f "$CACHE_FILE" ]; then
     fi
 fi
 
-export UPDATES_RAW=$(timeout 8 checkupdates 2>/dev/null || true)
-export AUR_RAW=$(timeout 15 yay -Qua 2>/dev/null || true)
+UPDATES_RAW=$(timeout 8 checkupdates 2>/dev/null || true)
+AUR_RAW=$(timeout 15 yay -Qua 2>/dev/null || true)
+export UPDATES_RAW AUR_RAW
 
 python3 - <<'PYEOF'
 import json, os
