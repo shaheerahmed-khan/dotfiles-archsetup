@@ -39,10 +39,8 @@ KEYTIMEOUT=1
 WORDCHARS='*?_-.[]~=/&;!#$%^(){}<>'
 
 # ── Completion ────────────────────────────────────────────
-# Arch ships the zsh-completions package into vendor-completions, not the
-# upstream /usr/share/zsh/plugins/zsh-completions/src path this file used to
-# point at, so those ~400 completions were never on the fpath at all.
-for _d in /usr/share/zsh/vendor-completions ~/.zsh/plugins/zsh-completions/src $HOME/.zsh/completions; do
+# Arch ships the zsh-completions package into vendor-completions.
+for _d in /usr/share/zsh/vendor-completions $HOME/.zsh/completions; do
   [[ -d $_d ]] && fpath=($_d $fpath)
 done
 unset _d
@@ -385,7 +383,6 @@ export FZF_DEFAULT_OPTS=" \
 --height=45% \
 --layout=reverse \
 --border=rounded \
---border-color='#45475a' \
 --info=inline-right \
 --prompt='[ Neil ]> ' \
 --pointer='  ' \
@@ -444,10 +441,11 @@ path_add "$HOME/dev/personal/cyber/bin"
 alias ssh="TERM=xterm-256color ssh"
 # quick reach for the range when you are anywhere else
 alias labcd='cd ~/dev/personal/cyber'
-# ruby gem user dir, via path_add so a nested shell does not stack a second copy
-gem_user_bin="$(ruby -e "puts Gem.user_dir" 2>/dev/null)/bin"
-[[ -d "$gem_user_bin" ]] && path_add "$gem_user_bin"
-unset gem_user_bin
+# ruby gem user bin, via path_add so a nested shell does not stack a second copy
+# (pure-zsh glob avoids forking ruby — ~34 ms saved on every interactive shell)
+gem_bins=("$HOME"/.local/share/gem/ruby/*/bin(N/))
+(( ${#gem_bins[@]} )) && path_add "${gem_bins[-1]}"
+unset gem_bins
 
 # notify when a newer kernel is installed than the running one
 [ -x ~/.local/bin/reboot-check.sh ] && source ~/.local/bin/reboot-check.sh

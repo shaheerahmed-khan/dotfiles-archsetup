@@ -1,23 +1,21 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "plan",
+  "model": "opencode/big-pickle",
   "share": "manual",
   "autoupdate": false,
   "snapshot": true,
   "enabled_providers": [
-    "opencode",
-    "freellmapi",
-    "openrouter",
-    "ollama"
+    "opencode"
   ],
   "references": {
     "vault": {
       "path": "/home/phoenix/AI History Vault",
-      "description": "Persistent shared memory across AI CLIs. Read 08 - Cross-Tool Sync/MEMORY_INDEX.md first, then LATEST_CONTEXT.md; never read PERSISTENT_MEMORY.md by default (use curl http://127.0.0.1:7777/api/memory-index?full=1 only for older decisions). Never store secrets here."
+      "description": "Persistent shared memory across AI CLIs. Read 08 - Cross-Tool Sync/MEMORY_INDEX.md first, then LATEST_CONTEXT.md. Never read PERSISTENT_MEMORY.md by default; for older decisions use the memory_search tool or curl 'http://127.0.0.1:7777/api/search?mode=fts&q=<keywords>&k=5'. Never store secrets here."
     },
     "aios": {
       "path": "/home/phoenix/AI-OS",
-      "description": "Personal skill notes (02 - Skills), tools and OS scripts (03 - Tools), and shared config patterns. On this boot the lab engine is bin/lab in dotfiles-archsetup."
+      "description": "Personal skill notes (02 - Skills), OS tools and state contracts (Tools/), projects (03 - Projects), and shared config patterns. On this boot the lab engine is bin/lab in dotfiles-archsetup."
     }
   },
   "provider": {
@@ -270,6 +268,7 @@
       "type": "local",
       "command": [
         "uvx",
+        "--offline",
         "mcp-server-fetch"
       ],
       "enabled": true,
@@ -278,9 +277,7 @@
     "context7": {
       "type": "local",
       "command": [
-        "npx",
-        "-y",
-        "@upstash/context7-mcp"
+        "/home/phoenix/.local/bin/context7-mcp"
       ],
       "enabled": true,
       "timeout": 15000
@@ -307,17 +304,65 @@
     "edit": "ask",
     "bash": {
       "*": "ask",
+      "sudo*": "ask",
+      "pkexec*": "ask",
+      "git push*": "ask",
+      "git commit*": "ask",
       "git status*": "allow",
       "git diff*": "allow",
       "git log*": "allow",
       "git show*": "allow",
       "git branch*": "allow",
       "git remote -v*": "allow",
+      "git check-ignore*": "allow",
       "ls*": "allow",
       "dir*": "allow",
       "pwd*": "allow",
       "rg*": "allow",
       "grep*": "allow",
+      "stat*": "allow",
+      "file*": "allow",
+      "wc*": "allow",
+      "readlink*": "allow",
+      "realpath*": "allow",
+      "which*": "allow",
+      "command -v*": "allow",
+      "date*": "allow",
+      "hostname*": "allow",
+      "uname*": "allow",
+      "uptime*": "allow",
+      "id": "allow",
+      "whoami": "allow",
+      "df*": "allow",
+      "free*": "allow",
+      "du -*": "allow",
+      "lsblk*": "allow",
+      "findmnt*": "allow",
+      "lscpu*": "allow",
+      "zsh -n*": "allow",
+      "bash -n*": "allow",
+      "node --check*": "allow",
+      "shellcheck*": "allow",
+      "ruff check*": "allow",
+      "systemctl is-active*": "allow",
+      "systemctl is-enabled*": "allow",
+      "systemctl --user is-active*": "allow",
+      "systemctl --user is-enabled*": "allow",
+      "systemctl --user status*": "allow",
+      "systemctl --user list-timers*": "allow",
+      "systemctl --user list-units*": "allow",
+      "lab doctor*": "allow",
+      "lab stats*": "allow",
+      "lab canon*": "allow",
+      "lab help": "allow",
+      "cyberlab doctor*": "allow",
+      "cyberlab help*": "allow",
+      "cyberlab ls*": "allow",
+      "cyberlab vpn status*": "allow",
+      "cyberlab vpn route status*": "allow",
+      "virsh list*": "allow",
+      "podman ps*": "allow",
+      "pacman -Q*": "allow",
       "node --version*": "allow",
       "npm --version*": "allow",
       "npm test*": "allow",

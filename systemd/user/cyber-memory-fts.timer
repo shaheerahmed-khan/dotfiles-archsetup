@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep Cyber-Hub offline FTS5 memory index fresh
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=15min
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

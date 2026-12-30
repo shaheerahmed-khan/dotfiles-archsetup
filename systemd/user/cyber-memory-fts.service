@@ -1,0 +1,6 @@
+[Unit]
+Description=Rebuild Cyber-Hub offline FTS5 memory index
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node %h/dotfiles-archsetup/cyberpunk-hub/scripts/memory-index-build.mjs --fts-only

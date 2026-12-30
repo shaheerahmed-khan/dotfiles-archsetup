@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Launch free-pi-cli from a local install or the newest npx cache entry without
+# npx registry checks, and disable Free Pi's startup self-update check.
+set -u
+export FREEPI_NO_AUTO_UPDATE=1
+
+home_dir="${HOME:-/home/phoenix}"
+entry=""
+for candidate in \
+    "/usr/local/lib/node_modules/free-pi-cli/dist/index.js" \
+    "/usr/lib/node_modules/free-pi-cli/dist/index.js" \
+    "$home_dir/.local/lib/node_modules/free-pi-cli/dist/index.js" \
+    "$home_dir"/.npm/_npx/*/node_modules/free-pi-cli/dist/index.js; do
+    [ -f "$candidate" ] || continue
+    if [ -z "$entry" ] || [ "$candidate" -nt "$entry" ]; then
+        entry="$candidate"
+    fi
+done
+
+if [ -z "$entry" ]; then
+    printf 'free-pi-cli not found locally.\nInstall once when online: npm i -g free-pi-cli\n' >&2
+    exit 127
+fi
+
+exec /usr/bin/node "$entry" "$@"

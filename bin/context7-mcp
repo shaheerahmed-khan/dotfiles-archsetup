@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Start @upstash/context7-mcp from the newest local npx cache entry with no
+# registry lookup; fall back to strictly-offline npx if the cache is absent.
+set -u
+
+entry=""
+for candidate in "$HOME"/.npm/_npx/*/node_modules/@upstash/context7-mcp/dist/index.js; do
+    [ -f "$candidate" ] || continue
+    if [ -z "$entry" ] || [ "$candidate" -nt "$entry" ]; then
+        entry="$candidate"
+    fi
+done
+
+if [ -n "$entry" ]; then
+    exec /usr/bin/node "$entry" "$@"
+fi
+
+exec npx -y --offline @upstash/context7-mcp "$@"

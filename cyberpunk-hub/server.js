@@ -821,36 +821,70 @@ async function embedQuery(q) {
 app.get('/api/search', safe(async (req, res) => {
   const q = (req.query.q || '').toString().trim();
   if (!q) return res.status(400).json({ error: 'missing q' });
-  const k = Math.min(Number(req.query.k) || 5, 20);
+  const k = Math.max(1, Math.min(Math.floor(Number(req.query.k)) || 5, 20));
   const prefix = (req.query.path_prefix || '').toString();
-  const mode = (req.query.mode || 'semantic').toString();
-  const idx = loadMemIndex();
-  if (!idx) return res.status(503).json({ error: 'memory index not built — run scripts/memory-index-build.mjs' });
+  const reqMode = (req.query.mode || '').toString();
+  if (reqMode && !['semantic', 'fts', 'hybrid'].includes(reqMode)) return res.status(400).json({ error: 'mode must be semantic, fts, or hybrid' });
+  const vecIdx = reqMode === 'fts' ? null : loadMemIndex();
+  const hasVectors = !!(vecIdx && vecIdx.rows && vecIdx.rows.length);
+  const mode = reqMode || (hasVectors ? 'semantic' : 'fts');
+  const idx = vecIdx;
+  if (mode === 'semantic' && !hasVectors) return res.status(503).json({ error: 'vector memory index not built — run scripts/memory-index-build.mjs or use mode=fts' });
 
-  const ftsQuery = q.replace(/[^\p{L}\p{N}_\s]/gu, ' ').trim().split(/\s+/).filter(Boolean).join(' OR ');
+  const tokens = q.replace(/[^\p{L}\p{N}_\s]/gu, ' ').split(/\s+/).filter(Boolean)
+    .filter(t => !/^(OR|AND|NOT)$/i.test(t)).slice(0, 32);
+  const ftsQuery = tokens.map(t => '"' + t + '"').join(' OR ');
   const ftsResults = async () => {
+    if (!ftsQuery) return [];
+    let db;
     try {
       const { DatabaseSync } = require('node:sqlite');
-      const db = new DatabaseSync(MEM_DB_PATH, { readOnly: true });
+      db = new DatabaseSync(MEM_DB_PATH, { readOnly: true });
+      const tbl = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks_fts'").get();
+      if (!tbl) { db.close(); return null; }
       const rows = db.prepare(`SELECT rel, chunk_idx, text, bm25(chunks_fts) AS rank
-        FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?`).all(ftsQuery || '""', k * 4);
+        FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY rank LIMIT ?`).all(ftsQuery, k * 4);
       db.close();
       return rows.filter(r => !prefix || r.rel.startsWith(prefix))
-        .map((r, i) => ({ rel: r.rel, chunk_idx: r.chunk_idx, score: -r.rank, text: r.text, rankPos: i }));
-    } catch (e) { return []; }
+        .map(r => {
+          const w = prefix ? 1 : r.rel.startsWith('99 - Archive/') ? 0.6 : r.rel.startsWith('02 - Session History/') ? 0.8 : 1;
+          return { rel: r.rel, chunk_idx: r.chunk_idx, score: -r.rank * w, text: r.text };
+        })
+        .sort((a, b) => b.score - a.score);
+    } catch (e) { try { if (db) db.close(); } catch {} return null; }
   };
+  const makeSnippet = (text, maxLen = 380) => {
+    const lower = text.toLowerCase();
+    let pos = -1;
+    for (const t of tokens) {
+      const p = lower.indexOf(t.toLowerCase());
+      if (p !== -1 && (pos === -1 || p < pos)) pos = p;
+    }
+    if (pos === -1) return text.slice(0, maxLen).trim();
+    const start = Math.max(0, pos - 90);
+    const end = Math.min(text.length, start + maxLen);
+    return (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
+  };
+  const toOut = (arr) => arr.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.score.toFixed(4)), snippet: makeSnippet(s.text) }));
 
   try {
     if (mode === 'fts') {
       const fr = await ftsResults();
-      return res.json({ q, k, mode, results: fr.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.score.toFixed(4)), snippet: s.text.slice(0, 400) })) });
+      if (!fr) return res.status(503).json({ error: 'FTS index not built — run scripts/memory-index-build.mjs --fts-only' });
+      return res.json({ q, k, mode, results: toOut(fr) });
+    }
+    if (!hasVectors && mode === 'hybrid') {
+      const fr = await ftsResults();
+      if (!fr) return res.status(503).json({ error: 'FTS index not built — run scripts/memory-index-build.mjs --fts-only' });
+      return res.json({ q, k, mode, fallback: 'fts', results: toOut(fr) });
     }
     let v, norm;
     try { ({ v, norm } = await embedQuery(q)); }
     catch (e2) { if (mode === 'hybrid') { v = null; } else throw e2; }
     if (!v && mode === 'hybrid') {
       const fr = await ftsResults();
-      return res.json({ q, k, mode, fallback: 'fts', results: fr.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.score.toFixed(4)), snippet: s.text.slice(0, 400) })) });
+      if (!fr) return res.status(503).json({ error: 'FTS index not built — run scripts/memory-index-build.mjs --fts-only' });
+      return res.json({ q, k, mode, fallback: 'fts', results: toOut(fr) });
     }
     const scored = [];
     for (const row of idx.rows) {
@@ -870,9 +904,9 @@ app.get('/api/search', safe(async (req, res) => {
         else byKey.set(key, { ...s, rrf: 1 / (60 + i) });
       });
       const merged = [...byKey.values()].sort((a, b) => b.rrf - a.rrf);
-      return res.json({ q, k, mode, results: merged.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.rrf.toFixed(4)), snippet: s.text.slice(0, 400) })) });
+      return res.json({ q, k, mode, results: merged.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.rrf.toFixed(4)), snippet: makeSnippet(s.text) })) });
     }
-    res.json({ q, k, model: 'nvidia/nemotron-3-embed-1b:free', mode, results: scored.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.score.toFixed(4)), snippet: s.text.slice(0, 400) })) });
+    res.json({ q, k, model: 'nvidia/nemotron-3-embed-1b:free', mode, results: scored.slice(0, k).map(s => ({ rel: s.rel, chunk_idx: s.chunk_idx, score: Number(s.score.toFixed(4)), snippet: makeSnippet(s.text) })) });
   } catch (e) {
     res.status(502).json({ error: String(e.message || e) });
   }

@@ -5,6 +5,7 @@
 	editor = nvim
 	pager = delta
 	autocrlf = input
+	excludesfile = ~/.config/git/ignore
 [pager]
 	diff = delta
 [interactive]

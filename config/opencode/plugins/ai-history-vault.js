@@ -1,230 +1,243 @@
-import { readFileSync, existsSync, appendFileSync, mkdirSync } from "fs";
-import { join } from "path";
-import { execFile } from "child_process";
-import { homedir } from "os";
+// opencode 1.19+ server plugin: AI History Vault integration.
+//   - loads with `export default { id, server }` (verified against opencode 1.19.6)
+//   - logs top-level sessions via the vault's native ai-session-*.sh hooks
+//     (serialized, non-blocking for the agent loop, stdin closed promptly)
+//   - pushes one short vault-orientation string into system.transform
+//   - exposes `memory_search` backed by Cyber-Hub offline FTS5 search
+//   - never reads PERSISTENT_MEMORY.md into prompts
 
-// Resolve the vault from the environment. The previous version of this file
-// hardcoded a different machine's username, so the plugin silently pointed at a
-// vault that did not exist and injected no context at all. `AI_VAULT_DIR` lets
-// the vault live outside the home directory without editing this file.
-const USERPROFILE = process.env.USERPROFILE || homedir();
-const VAULT = process.env.AI_VAULT_DIR || join(USERPROFILE, "AI History Vault");
-const LATEST = join(VAULT, "08 - Cross-Tool Sync", "LATEST_CONTEXT.md");
-const MEMORY = join(VAULT, "08 - Cross-Tool Sync", "PERSISTENT_MEMORY.md");
-const HOOKS = join(VAULT, "09 - Tools", "Scripts", "hooks");
-const LOG = join(VAULT, "09 - Tools", "Logs", "opencode-plugin.log");
+import { readFileSync, statSync, existsSync, appendFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { pathToFileURL } from "node:url";
 
-function log(msg) {
-  try {
-    mkdirSync(join(VAULT, "09 - Tools", "Logs"), { recursive: true });
-    const ts = new Date().toISOString().slice(0, 19).replace("T", " ");
-    appendFileSync(LOG, `${ts} ${msg}\n`);
-  } catch {}
-}
-
-function readSafe(path, max = 2000) {
-  try {
-    if (!existsSync(path)) return "";
-    const raw = readFileSync(path, "utf-8");
-    return raw.length > max ? raw.slice(0, max) + "..." : raw;
-  } catch {
-    return "";
-  }
-}
-
-// Runs a vault hook without blocking opencode's event loop.
-//
-// spawnSync() here was a real bug: it froze the plugin host's event loop, so the
-// hook process was starved while opencode was busy (workspace scan, session
-// restore). That produced `spawnSync powershell.exe ETIMEDOUT` in
-// 09 - Tools/Logs/opencode-plugin.log, which meant NO session file was created
-// and NO pointer was written - so those sessions went unlogged entirely and left
-// orphans behind. The hook itself is fast (measured 1.47s standalone, versus a
-// 20s timeout), which is why the fix is concurrency, not a longer timeout.
-// Dual-boot note: the vault ships two hook families. Windows has
-// `<cli>-session-*.ps1` for every CLI; the Arch side only has `.sh` for `ai`
-// and `claude`. So on Linux we map any missing `opencode-session-*.ps1` to the
-// generic `ai-session-*.sh`, otherwise the plugin would log "hook missing" and
-// leave Arch sessions unlogged - installed-looking but dead, which is the
-// failure mode this fleet has been bitten by before.
 const IS_WIN = process.platform === "win32";
 
-function resolveHook(scriptName) {
-  const base = scriptName.replace(/\.ps1$/, "");
-  if (IS_WIN) {
-    const win = join(HOOKS, base + ".ps1");
-    return existsSync(win) ? { file: win, shell: false } : null;
-  }
-  // Never execute a .ps1 off Windows - the .ps1 sibling exists in the vault on
-  // both boots, so "prefer what is there" would pick PowerShell and fail. Try
-  // the CLI-specific shell hook, then the generic ai-session-*.sh one.
-  for (const name of [
-    base + ".sh",
-    base.replace(/^opencode-session-/, "ai-session-") + ".sh",
-  ]) {
-    const p = join(HOOKS, name);
-    if (existsSync(p)) return { file: p, shell: true };
-  }
-  return null;
+function resolveVaultDir() {
+  const dir = process.env.AI_VAULT_DIR || process.env.AI_HISTORY_VAULT || join(homedir(), "AI History Vault");
+  return dir.replace(/\\/g, "/");
 }
 
-function runHook(scriptName) {
-  const hook = resolveHook(scriptName);
-  if (!hook) {
-    log(`hook missing: ${join(HOOKS, scriptName)}`);
-    return Promise.resolve();
+async function loadToolBuilder() {
+  try {
+    return (await import("@opencode-ai/plugin")).tool;
+  } catch {
+    const fallback = join(homedir(), ".config", "opencode", "node_modules", "@opencode-ai", "plugin", "dist", "index.js");
+    return (await import(pathToFileURL(fallback).href)).tool;
   }
-  const cmd = hook.shell ? "bash" : "powershell.exe";
-  // The Linux hook reads the tool from $1 and files the session under
-  // 02 - Session History/by-tool/<tool>/; without it every Arch session would
-  // land under by-tool/unknown.
-  const tool = scriptName.split("-")[0];
-  const args = hook.shell
-    ? [hook.file, tool]
-    : ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", hook.file];
-  return new Promise((resolve) => {
-    execFile(
-      cmd,
-      args,
-      { windowsHide: true, timeout: 20000, stdio: "ignore" },
-      (err) => {
-        if (!err) log(`${scriptName} exit=0`);
-        else if (err.killed) log(`${scriptName} exit=timeout after 20000ms`);
-        else log(`${scriptName} exit=${err.message}`);
-        resolve();
-      }
-    );
-  });
 }
 
-function compactContext() {
-  const parts = [];
-  parts.push(`Vault: ${VAULT}`);
-  parts.push("Read at start: 08 - Cross-Tool Sync\\LATEST_CONTEXT.md + PERSISTENT_MEMORY.md");
-  parts.push("After decisions: update PERSISTENT_MEMORY.md. Sessions auto-logged.");
-
-  const latest = readSafe(LATEST, 800);
-  if (latest) {
-    const rows = [];
-    for (const line of latest.split("\n")) {
-      if (/^\| [0-9]{2}-[0-9]{2} [0-9]{2}/.test(line)) {
-        rows.push(line.trim());
-      }
-    }
-    if (rows.length > 0) {
-      parts.push("");
-      parts.push(rows.slice(0, 6).join("\n"));
-    }
-  }
-
-  const mem = readSafe(MEMORY, 600);
-  if (mem) {
-    const keep = [];
-    let capture = false;
-    for (const line of mem.split("\n")) {
-      if (/^## (Preferences|Standing Decisions)/.test(line)) capture = true;
-      else if (/^## /.test(line)) capture = false;
-      else if (capture && line.trim() && !/^\|[-:\s|]+\|/.test(line.trim())) {
-        keep.push(line.trim());
-      }
-    }
-    if (keep.length > 0) {
-      parts.push("");
-      parts.push(keep.slice(0, 6).join("\n"));
-    }
-  }
-
-  return parts.join("\n");
-}
-
-// OpenCode v2 plugin shape: the default export is a definition object with an
-// `id` and a `setup(ctx)` function (plain object === Plugin.define(...) output).
-// The previous V1 form - `export default async ({ project }) => ({ hooks })` -
-// was rejected at load with `SchemaError(Expected object at ["default"])`
-// (ref err_5e1a64ef): v2 schema-validates the default export as an object, and
-// a function fails that check. V1 extension points are also gone:
-//   experimental.chat.system.transform -> ctx.session.hook("context", ...)
-//   event                              -> ctx.event.subscribe()
-//   dispose                            -> cleanup function returned by setup
 export default {
   id: "ai-history-vault",
+  async server(input) {
+    const VAULT = resolveVaultDir();
+    const SYNC_DIR = join(VAULT, "08 - Cross-Tool Sync");
+    const MEMORY_INDEX = join(SYNC_DIR, "MEMORY_INDEX.md");
+    const LOGS_DIR = join(VAULT, "09 - Tools", "Logs");
+    const LOG = join(LOGS_DIR, "opencode-plugin.log");
+    const HUB = (process.env.CYBER_HUB_URL || "http://127.0.0.1:7777").replace(/\/+$/, "");
 
-  async setup(ctx) {
-    log(`Plugin loaded directory=${ctx.location?.directory || "unknown"}`);
+    function log(msg) {
+      try {
+        mkdirSync(LOGS_DIR, { recursive: true });
+        appendFileSync(LOG, `${new Date().toISOString()} ${msg}\n`);
+      } catch {}
+    }
+
+    function resolveHook(kind) {
+      const hooksDir = process.env.AI_VAULT_HOOKS_DIR || join(VAULT, "09 - Tools", "Scripts", "hooks");
+      if (IS_WIN) {
+        const names = kind === "start"
+          ? ["opencode-session-start.ps1", "ai-session-start.ps1"]
+          : ["opencode-session-end.ps1", "ai-session-end.ps1"];
+        for (const n of names) {
+          const file = join(hooksDir, n);
+          if (existsSync(file)) return { file, cmd: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file] };
+        }
+        return null;
+      }
+      const candidates = [
+        join(hooksDir, kind === "start" ? "opencode-session-start.sh" : "opencode-session-end.sh"),
+        join(hooksDir, kind === "start" ? "ai-session-start.sh" : "ai-session-end.sh"),
+      ];
+      for (const file of candidates) {
+        if (existsSync(file)) return { file, cmd: "bash", args: [file, "opencode"] };
+      }
+      return null;
+    }
+
+    const pending = new Set();
+    const track = (p) => {
+      const wrapped = p.catch(() => {}).finally(() => pending.delete(wrapped));
+      pending.add(wrapped);
+      return wrapped;
+    };
+
+    // One serial chain so start -> end order can never invert between sessions.
+    let chain = Promise.resolve();
+    function runHook(kind, cwd, sid) {
+      const h = resolveHook(kind);
+      if (!h) {
+        log(`hook missing for ${kind} in ${VAULT}`);
+        return Promise.resolve();
+      }
+      const p = new Promise((resolve) => {
+        let settled = false;
+        const finish = (note) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (note) log(`${kind} ${note}`);
+          resolve();
+        };
+        let child;
+        try {
+          child = spawn(h.cmd, h.args, {
+            env: { ...process.env, AI_HISTORY_VAULT: VAULT, AI_VAULT_DIR: VAULT },
+            stdio: ["pipe", "ignore", "ignore"],
+            windowsHide: true,
+          });
+        } catch (err) {
+          finish(`spawn failed: ${err?.message || err}`);
+          return;
+        }
+        const timer = setTimeout(() => {
+          try { child.kill("SIGKILL"); } catch {}
+          finish("timeout after 8000ms");
+        }, 8000);
+        timer.unref?.();
+        child.on("error", (err) => finish(`error: ${err?.message || err}`));
+        child.on("close", (code) => finish(code === 0 ? "" : `exit=${code}`));
+        try {
+          child.stdin.end(JSON.stringify({ cwd: cwd || process.cwd(), session_id: sid || "" }));
+        } catch {}
+      });
+      const next = chain.then(() => p, () => p);
+      chain = next;
+      return track(next);
+    }
+
+    // Compact orientation block for every model call (plain string into output.system).
+    let ctxCache = { mtime: 0, checkedAt: 0, text: "" };
+    function orientationText() {
+      const now = Date.now();
+      let raw = "";
+      try {
+        const st = statSync(MEMORY_INDEX);
+        if (now - ctxCache.checkedAt < 60000 && st.mtimeMs === ctxCache.mtime) return ctxCache.text;
+        raw = readFileSync(MEMORY_INDEX, "utf8").slice(0, 650).trim();
+        const lines = [
+          `[AI History Vault] Persistent cross-tool memory directory: ${VAULT}`,
+          `- Read order when prior context helps: 08 - Cross-Tool Sync/MEMORY_INDEX.md first, then 08 - Cross-Tool Sync/LATEST_CONTEXT.md.`,
+          `- Never read PERSISTENT_MEMORY.md by default. For older decisions, use the memory_search tool or: curl -s "${HUB}/api/search?mode=fts&q=<keywords>&k=5"`,
+          `- Never write secrets/API keys to the vault. Session history is auto-logged by this plugin.`,
+        ];
+        if (raw) lines.push("", "MEMORY_INDEX.md (excerpt):", raw);
+        ctxCache = { mtime: st.mtimeMs, checkedAt: now, text: lines.join("\n") };
+        return ctxCache.text;
+      } catch {
+        ctxCache.checkedAt = now;
+      }
+      const lines = [
+        `[AI History Vault] Persistent cross-tool memory directory: ${VAULT}`,
+        `- Read order when prior context helps: 08 - Cross-Tool Sync/MEMORY_INDEX.md first, then 08 - Cross-Tool Sync/LATEST_CONTEXT.md.`,
+        `- Never read PERSISTENT_MEMORY.md by default. For older decisions, use the memory_search tool or: curl -s "${HUB}/api/search?mode=fts&q=<keywords>&k=5"`,
+      ];
+      return lines.join("\n");
+    }
+
+    const tool = await loadToolBuilder();
+    const z = tool.schema;
 
     const started = new Set();
     const ended = new Set();
-    // Hooks are fire-and-forget so opencode never waits on vault bookkeeping, but
-    // every in-flight hook is tracked so cleanup can flush them before exit -
-    // otherwise a session closed during shutdown loses its end block.
-    const pending = new Set();
-    const track = (p) => {
-      pending.add(p);
-      p.finally(() => pending.delete(p));
-      return p;
-    };
-    // Hooks are queued, not just detached. A detached pair can execute out of
-    // order - an end hook that beats its start hook finds no open session and
-    // closes nothing (or opens a second file). The chain guarantees start
-    // completes before end, while still leaving opencode's event loop free.
-    let chain = Promise.resolve();
-    const enqueue = (scriptName) => {
-      chain = chain.then(() => runHook(scriptName));
-      return track(chain);
+    let disposed = false;
+    log(`plugin server started vault=${VAULT}`);
+
+    const closeSession = (sid) => {
+      if (!sid || ended.has(sid)) return;
+      ended.add(sid);
+      started.delete(sid);
+      return runHook("end", input?.directory, sid);
     };
 
-    // Inject the compact vault context into the system prompt for agent-loop
-    // model calls (V1 `experimental.chat.system.transform`). In v2, system
-    // entries are objects, not raw strings.
-    await ctx.session.hook("context", (event) => {
-      const snippet = compactContext();
-      if (snippet && Array.isArray(event.system)) {
-        event.system.push({ type: "text", text: `[AI History Vault]\n${snippet}` });
-      }
-    });
+    return {
+      event: async ({ event }) => {
+        const type = event?.type;
+        if (type !== "session.created" && type !== "session.deleted") return;
+        const info = event?.properties?.info;
+        const sid = info?.id || event?.properties?.sessionID;
+        if (!sid) return;
+        if (type === "session.created") {
+          if (disposed || info?.parentID || started.has(sid)) return;
+          started.add(sid);
+          runHook("start", input?.directory || info?.directory, sid);
+        } else {
+          if (!started.has(sid)) return;
+          closeSession(sid);
+        }
+      },
 
-    // Session lifecycle (V1 `event` hook) -> async subscription to the server's
-    // public event stream. Aborted from the cleanup function below.
-    const controller = new AbortController();
-    const subscription = (async () => {
-      try {
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-          const type = event?.type;
-          // V2 events carry `data` (older/HTTP shapes used `properties`).
-          const sid =
-            event?.data?.sessionID ?? event?.properties?.sessionID ?? "?";
-          if (type === "session.created") {
-            started.add(sid);
-            log(`Session created: ${sid}`);
-            enqueue("opencode-session-start.ps1");
-          } else if (type === "session.deleted") {
-            if (started.has(sid) && !ended.has(sid)) {
-              ended.add(sid);
-              enqueue("opencode-session-end.ps1");
+      "experimental.chat.system.transform": async (_input, output) => {
+        if (output && Array.isArray(output.system)) {
+          output.system.push(orientationText());
+        }
+      },
+
+      tool: {
+        memory_search: tool({
+          description:
+            "Search AI History Vault decisions and past fixes with offline FTS5 keyword search (Cyber-Hub on 127.0.0.1:7777). Returns short snippets with vault-relative paths; never dumps PERSISTENT_MEMORY.md in full. Use plain keywords (OR supported).",
+          args: {
+            query: z.string().min(1).max(300).describe("Keywords to search, e.g. 'dotfiles zsh' or 'cyber range VPN'"),
+            k: z.number().int().min(1).max(10).default(5).describe("Maximum results (1-10, default 5)"),
+            path_prefix: z.string().max(120).optional().describe("Optional vault-relative folder prefix, e.g. '08 - Cross-Tool Sync/'"),
+          },
+          async execute(args, context) {
+            const q = (args.query || "").trim();
+            if (!q) return { output: "Empty query." };
+            const k = Math.max(1, Math.min(Number(args.k) || 5, 10));
+            const params = new URLSearchParams({ q, mode: "fts", k: String(k) });
+            if (args.path_prefix) params.set("path_prefix", args.path_prefix);
+            const signal = context?.abort
+              ? AbortSignal.any([context.abort, AbortSignal.timeout(3000)])
+              : AbortSignal.timeout(3000);
+            try {
+              const res = await fetch(`${HUB}/api/search?${params.toString()}`, { signal });
+              const body = await res.json();
+              if (!res.ok) {
+                return { output: `Cyber-Hub search error (HTTP ${res.status}): ${body?.error || "unavailable"}. Try MEMORY_INDEX.md.` };
+              }
+              const items = Array.isArray(body.results) ? body.results : [];
+              if (!items.length) return { output: `No vault matches for ${JSON.stringify(q)}. Try broader keywords.` };
+              const chunks = [];
+              let budget = 5500;
+              for (const r of items) {
+                const rel = String(r.rel || "").slice(0, 140);
+                const snip = String(r.snippet || "").replace(/\s+/g, " ").slice(0, 420);
+                const block = `### ${rel} (chunk ${r.chunk_idx})\n${snip}`;
+                if (budget - block.length < 0) break;
+                chunks.push(block);
+                budget -= block.length;
+              }
+              return { output: chunks.join("\n\n") || "No matches." };
+            } catch (err) {
+              return { output: `Cyber-Hub unreachable (${err?.name === "TimeoutError" ? "timeout" : err?.message || err}). Read ${VAULT}/08 - Cross-Tool Sync/MEMORY_INDEX.md directly.` };
             }
-          }
-        }
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          log(`event subscription error: ${err?.message || err}`);
-        }
-      }
-    })();
+          },
+        }),
+      },
 
-    // Cleanup (V1 `dispose` hook): stop the subscription and flush queued
-    // hooks so a session closed during shutdown still gets its end block.
-    return async () => {
-      controller.abort();
-      const open = [...started].filter((sid) => !ended.has(sid));
-      if (open.length > 0) {
-        log(`Disposing with ${open.length} open session(s)`);
-        enqueue("opencode-session-end.ps1");
-        open.forEach((sid) => ended.add(sid));
-      }
-      await Promise.allSettled([...pending]);
-      await chain;
-      await subscription;
-      log("Plugin disposed");
+      dispose: async () => {
+        disposed = true;
+        for (const sid of [...started]) closeSession(sid);
+        await Promise.race([
+          (async () => { await chain; await Promise.allSettled([...pending]); })(),
+          new Promise((r) => { const t = setTimeout(r, 2500); t.unref?.(); }),
+        ]);
+        log("plugin disposed");
+      },
     };
   },
 };

@@ -127,6 +127,78 @@ map("n", "<leader>x", ":wq<CR>", { desc = "Save & quit" })
 map("n", "<leader>L", ":Lazy<CR>", { desc = "Lazy" })
 map("n", "<leader>M", ":Mason<CR>", { desc = "Mason" })
 
+local function supports_formatting(client, bufnr)
+  local ok, res = pcall(function() return client:supports_method("textDocument/formatting", bufnr) end)
+  if ok then return res end
+  return client.server_capabilities and client.server_capabilities.documentFormattingProvider
+end
+
+local formatters = {
+  python = function(name)
+    if vim.fn.executable("ruff") == 1 then
+      return { "ruff", "format", "--stdin-filename", name ~= "" and name or "file.py", "-" }
+    elseif vim.fn.executable("black") == 1 then
+      return { "black", "-q", "-" }
+    end
+  end,
+  sh = function() if vim.fn.executable("shfmt") == 1 then return { "shfmt", "-i", "2", "-" } end end,
+  bash = function() if vim.fn.executable("shfmt") == 1 then return { "shfmt", "-i", "2", "-" } end end,
+  zsh = function() if vim.fn.executable("shfmt") == 1 then return { "shfmt", "-i", "2", "-" } end end,
+}
+local prettier_ext = {
+  javascript = "js", javascriptreact = "jsx", typescript = "ts", typescriptreact = "tsx",
+  json = "json", jsonc = "json", html = "html", css = "css", scss = "scss",
+  markdown = "md", yaml = "yml", yml = "yml",
+}
+for ft, ext in pairs(prettier_ext) do
+  formatters[ft] = function(name)
+    if vim.fn.executable("prettier") == 1 then
+      return { "prettier", "--stdin-filepath", name ~= "" and name or ("file." .. ext) }
+    end
+  end
+end
+
+local function format_buffer(bufnr)
+  bufnr = (bufnr == nil or bufnr == 0) and vim.api.nvim_get_current_buf() or bufnr
+  local clients = vim.tbl_filter(function(c) return supports_formatting(c, bufnr) end,
+    vim.lsp.get_clients({ bufnr = bufnr }))
+  if #clients > 0 then
+    local ids = {}
+    for _, c in ipairs(clients) do ids[c.id] = true end
+    vim.lsp.buf.format({
+      bufnr = bufnr,
+      async = true,
+      filter = function(c) return ids[c.id] == true end,
+    })
+    return
+  end
+  local maker = formatters[vim.bo[bufnr].filetype]
+  local cmd = maker and maker(vim.api.nvim_buf_get_name(bufnr)) or nil
+  if not cmd then
+    vim.notify("No formatter available for filetype: " .. vim.bo[bufnr].filetype, vim.log.levels.INFO)
+    return
+  end
+  local text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n") .. "\n"
+  local win = vim.api.nvim_get_current_win()
+  local view = vim.api.nvim_win_call(win, function() return vim.fn.winsaveview() end)
+  vim.system(cmd, { stdin = text }, function(res)
+    vim.schedule(function()
+      if not vim.api.nvim_buf_is_valid(bufnr) then return end
+      if res.code ~= 0 then
+        vim.notify("Format failed: " .. vim.trim(res.stderr or ""), vim.log.levels.WARN)
+        return
+      end
+      local lines = vim.split(res.stdout or "", "\n", { plain = true })
+      if #lines > 1 and lines[#lines] == "" then table.remove(lines) end
+      vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+      if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == bufnr then
+        pcall(vim.api.nvim_win_call, win, function() vim.fn.winrestview(view) end)
+      end
+    end)
+  end)
+end
+map("n", "<leader>fm", function() format_buffer(0) end, { desc = "Format buffer (LSP or fallback)" })
+
 -- Window navigation
 map("n", "<C-h>", "<C-w>h", { desc = "Move to left window" })
 map("n", "<C-j>", "<C-w>j", { desc = "Move to lower window" })

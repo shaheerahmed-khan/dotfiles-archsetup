@@ -4,7 +4,9 @@
 // Canonical store stays the markdown vault. This builds a rebuildable
 // embedding cache in node:sqlite (zero new npm deps) for /api/search.
 //
-// Usage: node scripts/memory-index-build.mjs [--vault <dir>] [--db <file>] [--model <id>] [--full]
+// Usage: node scripts/memory-index-build.mjs [--vault <dir>] [--db <file>] [--model <id>] [--full] [--fts-only]
+//   --fts-only  Build/rebuild only the SQLite FTS5 keyword index (chunks_fts).
+//               Runs fully offline without FREELLMAPI_API_KEY or network calls.
 
 import fs from 'fs';
 import fsp from 'fs/promises';
@@ -20,6 +22,7 @@ const ARGS = {};
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--full') ARGS.full = true;
+  else if (a === '--fts-only') ARGS.ftsOnly = true;
   else if (a.startsWith('--')) {
     const key = a.slice(2);
     const next = process.argv[i + 1];
@@ -32,7 +35,7 @@ const VAULT = ARGS.vault || path.join(HOME, 'AI History Vault');
 const DB = ARGS.db || path.join(__dirname, '..', 'data', 'memory-index.sqlite');
 const MODEL = ARGS.model || 'nvidia/nemotron-3-embed-1b:free';
 const KEY = process.env.FREELLMAPI_API_KEY;
-if (!KEY) { console.error('FREELLMAPI_API_KEY not set'); process.exit(1); }
+if (!KEY && !ARGS.ftsOnly) { console.error('FREELLMAPI_API_KEY not set'); process.exit(1); }
 
 const BATCH = 32;
 const CHUNK_CHARS = 1600;   // ~400 tokens
@@ -104,6 +107,36 @@ db.exec(`CREATE TABLE IF NOT EXISTS chunks (
   dims INTEGER NOT NULL, embedding BLOB NOT NULL,
   updated TEXT NOT NULL, UNIQUE(rel, chunk_idx))`);
 db.exec(`CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)`);
+db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, rel UNINDEXED, chunk_idx UNINDEXED)`);
+if (ARGS.ftsOnly) {
+  const ftsOnlyInsert = db.prepare('INSERT INTO chunks_fts (text, rel, chunk_idx) VALUES (?,?,?)');
+  let files = 0, rows = 0, secretSkipped = 0;
+  db.exec('BEGIN');
+  try {
+    db.exec('DELETE FROM chunks_fts');
+    for await (const file of walk(VAULT)) {
+      let text;
+      try { text = await fsp.readFile(file, 'utf8'); } catch { continue; }
+      files++;
+      const rel = path.relative(VAULT, file);
+      const chunks = [...chunk(text)];
+      for (let i = 0; i < chunks.length; i++) {
+        if (looksSecret(chunks[i])) { secretSkipped++; continue; }
+        ftsOnlyInsert.run(chunks[i], rel, i);
+        rows++;
+      }
+    }
+    db.prepare(`INSERT OR REPLACE INTO meta (k,v) VALUES ('index_mode','fts-only'), ('built_at',?), ('fts_rows',?)`)
+      .run(new Date().toISOString(), String(rows));
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  db.close();
+  console.log(`fts5-only done: ${rows} chunks from ${files} files, ${secretSkipped} secret-skipped, ${((Date.now() - t0) / 1000).toFixed(2)}s -> ${DB}`);
+  process.exit(0);
+}
 const getHash = db.prepare('SELECT hash FROM chunks WHERE rel=? AND chunk_idx=?');
 const upsert = db.prepare(`INSERT INTO chunks (rel, chunk_idx, text, hash, dims, embedding, updated)
   VALUES (?,?,?,?,?,?,?) ON CONFLICT(rel, chunk_idx) DO UPDATE SET text=excluded.text, hash=excluded.hash, dims=excluded.dims, embedding=excluded.embedding, updated=excluded.updated`);
