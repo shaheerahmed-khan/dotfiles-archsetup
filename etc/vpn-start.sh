@@ -27,11 +27,15 @@ set -e
 CONF="/vpn/$1"
 
 if [ ! -f "$CONF" ]; then
-  echo "config not found: $CONF"
-  exit 1
+	echo "config not found: $CONF"
+	exit 1
 fi
 
-apk add --no-cache openvpn >/dev/null 2>&1 || { echo "could not install openvpn"; exit 1; }
+if ! command -v openvpn >/dev/null 2>&1; then
+	apk add --no-cache openvpn >/dev/null 2>&1 || {
+		echo "could not install openvpn"; exit 1
+	}
+fi
 
 SERVER=$(awk '/^remote /{print $2; exit}' "$CONF")
 DEF_GW=$(ip route show default 2>/dev/null | awk '/default/{print $3; exit}')
@@ -49,20 +53,20 @@ openvpn --config "$CONF" --dev tun --auth-nocache --disable-dco --mssfix 1320 >/
 
 i=0
 while [ $i -lt 90 ]; do
-  grep -q 'Initialization Sequence Completed' /tmp/vpn.log && break
-  sleep 2
-  i=$((i+1))
+	grep -q 'Initialization Sequence Completed' /tmp/vpn.log && break
+	sleep 2
+	i=$((i + 1))
 done
 
 if ! grep -q 'Initialization Sequence Completed' /tmp/vpn.log; then
-  echo 'TUNNEL FAILED'
-  tail -20 /tmp/vpn.log
-  exit 1
+	echo 'TUNNEL FAILED'
+	tail -20 /tmp/vpn.log
+	exit 1
 fi
 
 # Killswitch: pin the VPN server's own transport, then remove the default route.
 if [ -n "$SERVER" ] && [ -n "$DEF_GW" ] && [ -n "$DEF_DEV" ]; then
-  ip route replace "$SERVER/32" via "$DEF_GW" dev "$DEF_DEV" 2>/dev/null || true
+	ip route replace "$SERVER/32" via "$DEF_GW" dev "$DEF_DEV" 2>/dev/null || true
 fi
 ip route del default 2>/dev/null || true
 # same for IPv6: a router advertisement can hand out a ::/0 that outlives the v4 one
@@ -70,18 +74,18 @@ ip -6 route del default 2>/dev/null || true
 
 # Keep DNS alive: pin only the resolvers themselves to the old gateway.
 if [ -n "$DEF_GW" ] && [ -n "$DEF_DEV" ]; then
-  for dns in $(awk '/^nameserver/{print $2}' /etc/resolv.conf 2>/dev/null); do
-    case "$dns" in
-      *:*) ip -6 route replace "$dns/128" via "$DEF_GW" dev "$DEF_DEV" 2>/dev/null || true ;;
-      *.*) ip route replace "$dns/32" via "$DEF_GW" dev "$DEF_DEV" 2>/dev/null || true ;;
-    esac
-  done
+	for dns in $(awk '/^nameserver/{print $2}' /etc/resolv.conf 2>/dev/null); do
+		case "$dns" in
+		*:*) ip -6 route replace "$dns/128" via "$DEF_GW" dev "$DEF_DEV" 2>/dev/null || true ;;
+		*.*) ip route replace "$dns/32" via "$DEF_GW" dev "$DEF_DEV" 2>/dev/null || true ;;
+		esac
+	done
 fi
 
 if ip route show default 2>/dev/null | grep -q default; then
-  echo 'WARNING: default route still present — killswitch NOT confirmed'
+	echo 'WARNING: default route still present — killswitch NOT confirmed'
 else
-  echo 'KILLSWITCH ACTIVE (no default route outside the tunnel)'
+	echo 'KILLSWITCH ACTIVE (no default route outside the tunnel)'
 fi
 
 ip -4 route

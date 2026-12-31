@@ -3,7 +3,7 @@
 #  vm-route — let the air-gapped VM range reach HTB/THM target subnets.
 #
 #  Root helper. Called by `cyberlab vpn route {up|down|status}`, which re-execs
-#  itself through sudo; you should never need to run this by hand.
+#  itself through pkexec; you should never need to run this by hand.
 #
 #  Why it exists: the `cyber-range` bridge has no <forward>/NAT on purpose, so
 #  guests can only reach each other. That is right for local targets and useless

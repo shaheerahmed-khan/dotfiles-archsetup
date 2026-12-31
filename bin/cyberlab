@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # ============================================================================
-#  cybercyberlab — cybersecurity practice environment manager
+#  cyberlab — cybersecurity practice environment manager
 #  ---------------------------------------------------------------------------
 #  Design rules baked into this tool:
 #   • The VM range is AIR-GAPPED. cyber-range has no <forward>, so guests can
 #     reach each other on 10.10.10.0/24 and nothing else. Ever.
 #   • Overlay disks are copy-on-write; `cyberlab destroy` throws the guest away.
-#     The golden base image is read-only, so no VM can poison the template.
+#     The golden base images are read-only and protected from clean/destroy,
+#     so no VM or cleanup can poison or delete a template.
 #   • The VPN tunnel lives INSIDE a container (rootless podman + NET_ADMIN).
 #     Your host routing table is never modified, so a dropped tunnel cannot
 #     leak your real IP — the container simply loses connectivity.
 #   • Attack shells run in a container, untrusted payloads go in a VM.
 #
-#  Everything except `cyberlab doctor --sys` runs as you, no sudo.
+#  Everything except `cyberlab vpn route` (needs root for host NAT) runs as you, no root.
+#  Root is always reached through `pkexec` (polkit), never `sudo`.
 # ============================================================================
 set -euo pipefail
 
@@ -22,7 +24,8 @@ set -euo pipefail
 # real bridge is up. Pin every virsh call to the system connection.
 export LIBVIRT_DEFAULT_URI="${LIBVIRT_DEFAULT_URI:-qemu:///system}"
 
-LAB_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+LAB_ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 IMAGES=/var/lib/libvirt/images
 BASE="$IMAGES/debian12-base.qcow2"          # golden target template (Debian)
 KALI_VM_BASE="$IMAGES/kali-base.qcow2"        # golden attack template (Kali)
@@ -41,6 +44,7 @@ KALI_BASE_IMAGE="docker.io/kalilinux/kali-rolling:latest"
 KALI_CTR="kali-attacker"
 VPN_CTR="labvpn"
 VPN_IMAGE="docker.io/alpine:latest"
+VPN_CACHED_IMAGE="localhost/labvpn-base:latest"
 
 mkdir -p "$WORK" "$LOGS"
 
@@ -80,6 +84,86 @@ vm_ip() {
 # "up" means actually RUNNING, not merely present as a stopped container.
 vpn_up() { [[ "$(podman inspect -f '{{.State.Running}}' "$VPN_CTR" 2>/dev/null)" == true ]]; }
 
+is_golden() { [[ "$1" == debian12-base || "$1" == kali-base ]]; }
+
+vmroute_up() {
+  [[ -f /run/cyberlab-vmroute.pid ]] && kill -0 "$(cat /run/cyberlab-vmroute.pid 2>/dev/null || echo 0)" 2>/dev/null
+}
+
+domain_disks() {
+  virsh dumpxml "$1" 2>/dev/null | python3 -c '
+import sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.stdin)
+except ET.ParseError:
+    sys.exit(0)
+for d in root.findall("./devices/disk"):
+    for s in d.iter("source"):
+        f = s.get("file")
+        if f:
+            print(f)
+' 2>/dev/null || true
+}
+
+domain_top_disks() {
+  virsh dumpxml "$1" 2>/dev/null | python3 -c '
+import sys, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.stdin)
+except ET.ParseError:
+    sys.exit(0)
+for d in root.findall("./devices/disk"):
+    for s in d.findall("source"):
+        f = s.get("file")
+        if f:
+            print(f)
+' 2>/dev/null || true
+}
+
+# Libvirt chowns overlays of RUNNING VMs to libvirt-qemu:libvirt-qemu 0660, so a
+# non-root user cannot qemu-img them while running. Verify every active and
+# backingStore file from domain XML exists, and run qemu-img chain checks on
+# top-level disks whenever we have read permission (shut-off VMs / root).
+disk_chain_ok() {
+  local src top
+  while IFS= read -r src; do
+    [[ -n "$src" ]] || continue
+    [[ -f "$src" ]] || return 1
+  done < <(domain_disks "$1")
+  while IFS= read -r top; do
+    [[ -n "$top" ]] || continue
+    if [[ -r "$top" ]]; then
+      qemu-img info --backing-chain "$top" >/dev/null 2>&1 || return 1
+    fi
+  done < <(domain_top_disks "$1")
+  return 0
+}
+
+referenced_disks() {
+  local n src bf
+  for n in $(virsh list --all --name 2>/dev/null | grep -v '^$'); do
+    while IFS= read -r src; do
+      [[ -z "$src" ]] && continue
+      printf '%s\n' "$src"
+      while IFS= read -r bf; do
+        [[ -n "$bf" ]] && printf '%s\n' "$bf"
+      done < <(qemu-img info --backing-chain "$src" 2>/dev/null | sed -nE 's/^backing file: ([^ ]+).*/\1/p')
+    done < <(domain_disks "$n")
+  done
+}
+
+shell_net_mode() { podman inspect -f '{{.HostConfig.NetworkMode}}' "$KALI_CTR" 2>/dev/null || true; }
+
+shell_net_matches_vpn() {
+  local mode; mode=$(shell_net_mode)
+  if vpn_up; then
+    local vid; vid=$(podman inspect -f '{{.Id}}' "$VPN_CTR" 2>/dev/null || true)
+    [[ -n "$vid" && "$mode" == "container:$vid" ]]
+  else
+    [[ "$mode" == "pasta" || "$mode" == "default" ]]
+  fi
+}
+
 # ============================================================================
 #  doctor
 # ============================================================================
@@ -96,7 +180,7 @@ cmd_doctor() {
   chk "user in 'libvirt' group" $(id -nG | tr ' ' '\n' | grep -qx libvirt && echo 0 || echo 1)
   chk "golden base image present" $([[ -f $BASE ]] && echo 0 || echo 1)
   chk "base image read-only (0444)" $([[ -f $BASE ]] && [[ $(stat -c %a "$BASE") == 444 ]] && echo 0 || echo 1)
-  chk "image dir group-writable (create overlays w/o sudo)" \
+  chk "image dir group-writable (create overlays w/o root)" \
       $([[ -w $IMAGES ]] && echo 0 || echo 1)
 
   chk "range '$RANGE' defined" $(virsh net-info "$RANGE" >/dev/null 2>&1 && echo 0 || echo 1)
@@ -130,20 +214,45 @@ cmd_doctor() {
   podman ps -a --format '  {{.Names}}\t{{.Status}}' 2>/dev/null | grep -E 'kali-attacker|labvpn' || info "  (none created yet)"
   printf '%s── VMs ──%s\n' "$D" "$Z"
   virsh list --all 2>/dev/null | sed -n '3,$p' | sed 's/^/  /' || true
+  local vn
+  for vn in $(virsh list --all --name 2>/dev/null | grep -v '^$'); do
+    if disk_chain_ok "$vn"; then
+      ok "  disk backing chain intact: $vn"; pass=$((pass+1))
+    else
+      err "  broken disk backing chain: $vn (missing base file?)"
+      info "       fix: cyberlab destroy $vn   (kali-attack also self-heals on 'cyberlab attack')"
+      fail=$((fail+1))
+    fi
+  done
 
   printf '%s── attack box ──%s\n' "$D" "$Z"
   if [[ -f "$KALI_VM_BASE" ]]; then
     ok "  Kali VM base present ($(du -h "$KALI_VM_BASE" | cut -f1))"
   else
-    info "  Kali VM base missing — run: cyberlab build-kali-vm (~4 GB, one time)"
+    info "  Kali VM base missing — run: cyberlab build-kali-vm (~3.9 GB download, ~14 GB disk)"
   fi
   if vm_exists "$KALI_VM"; then
     info "  $KALI_VM: $(virsh domstate "$KALI_VM" 2>/dev/null | head -1)"
   else
-    info "  no attack box yet — 'cyberlab attack' spawns it"
+    info "  no attack box yet — 'cyberlab attack' spawns it (needs the Kali VM base)"
   fi
-  [[ -f /run/cyberlab-vmroute.pid ]] && kill -0 "$(cat /run/cyberlab-vmroute.pid 2>/dev/null || echo 0)" 2>/dev/null \
+  if podman container exists "$KALI_CTR" 2>/dev/null; then
+    if shell_net_matches_vpn; then
+      info "  attack container network matches VPN state"
+    else
+      warn "  attack container network is stale for current VPN state — next 'cyberlab shell' auto-recreates it"
+    fi
+  elif podman image exists "$LAB_KALI_IMAGE" 2>/dev/null; then
+    info "  attack image built — 'cyberlab shell' creates the container"
+  else
+    info "  attack container image not built — 'cyberlab build-kali' builds it (wordlists mounted from host)"
+  fi
+  vmroute_up \
     && ok "  VM egress tunnel up" || info "  VM egress tunnel down (cyberlab vpn route up)"
+  local avail_gb ram_avail
+  avail_gb=$(df -h --output=avail "$IMAGES" 2>/dev/null | awk 'NR==2{print $1}' || echo '?')
+  ram_avail=$(free -h 2>/dev/null | awk '/^Mem:/ {print $7}' || echo '?')
+  info "  resources: ${avail_gb:-?} free disk on $IMAGES, ${ram_avail:-?} RAM available"
 
   printf '\n%s%d passed, %d failed%s\n' "$( ((fail)) && echo "$R" || echo "$G")" "$pass" "$fail" "$Z"
   ((fail == 0)) || return 1
@@ -161,7 +270,7 @@ cmd_net() {
         virsh net-autostart "$RANGE" >/dev/null
       fi
       range_active && { ok "$RANGE already active"; return 0; }
-      virsh net-start "$RANGE" >/dev/null || die "net-start failed — stale bridge? run: sudo $LAB_ROOT/bootstrap.sh --skip-pkgs"
+      virsh net-start "$RANGE" >/dev/null || die "net-start failed — stale bridge? run: pkexec $LAB_ROOT/bootstrap.sh --skip-pkgs"
       ok "$RANGE up (air-gapped 10.10.10.0/24)"
       ;;
     down)
@@ -197,11 +306,12 @@ cmd_spawn() {
   done
   ram="${ram:-1024}"; cpus="${cpus:-1}"
   [[ "$name" =~ ^[a-zA-Z0-9_.-]+$ ]] || die "name must be alnum/-/_/."
-  [[ "$name" == debian12-base || "$name" == kali-base ]] && die "refusing to clone over the golden base image"
+  is_golden "$name" && die "refusing to clone over the golden base image"
+  [[ "$ram" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+$ ]] || die "ram_mb and cpus must be positive integers"
   vm_exists "$name" && die "domain '$name' already exists — 'cyberlab destroy $name' first"
   [[ -f "$base" ]] || die "base image missing: $base$( [[ $base == "$KALI_VM_BASE" ]] && echo ' — build it: cyberlab build-kali-vm')"
   # Check local preconditions first so the actionable message wins.
-  [[ -w "$IMAGES" ]] || die "$IMAGES not writable — run: sudo $LAB_ROOT/bootstrap.sh --skip-pkgs"
+  [[ -w "$IMAGES" ]] || die "$IMAGES not writable — run: pkexec $LAB_ROOT/bootstrap.sh --skip-pkgs"
   range_active || cmd_net up
 
   local disk="$IMAGES/$name.qcow2"
@@ -212,8 +322,6 @@ cmd_spawn() {
   chmod 0660 "$disk" 2>/dev/null || true
 
   info "defining domain ($ram MB, $cpus vcpu, network=$RANGE)"
-  # host-model: the CPU the guest sees is the real one (no qemu64 instruction
-  # losses), which matters a lot for hashcat/exploit compilation in the VM.
   # host-model: the guest sees the real CPU, not qemu64. Matters for anything
   # that compiles or hashes (exploit builds, hashcat).
   local extra=(--cpu host-model)
@@ -263,14 +371,22 @@ cmd_build_kali_vm() {
     return 0
   fi
   need curl; need 7z; need qemu-img
-  [[ -w "$IMAGES" ]] || die "$IMAGES not writable — run: sudo $LAB_ROOT/bootstrap.sh --skip-pkgs"
+  [[ -w "$IMAGES" ]] || die "$IMAGES not writable — run: pkexec $LAB_ROOT/bootstrap.sh --skip-pkgs"
+  local avail_kb
+  avail_kb=$(df -Pk /var/tmp 2>/dev/null | awk 'END{print $4}' || echo 0)
+  [[ "${avail_kb:-0}" =~ ^[0-9]+$ ]] || avail_kb=0
+  if (( avail_kb < 24 * 1024 * 1024 )); then
+    die "need at least 24 GB free on /var/tmp to download (~3.9 GB) and extract (~14 GB) safely (have $((avail_kb / 1024)) MB free)"
+  fi
   local file="kali-linux-2026.4-qemu-amd64.7z"
-  # cdimage.kali.org (the CDN) throttles this box to ~300 KB/s; the mirrors are
-  # 5-10x faster. First one that answers wins.
+  # Official CDN origin first (measured fastest here); third-party mirrors last.
+  # --speed-limit aborts any mirror stuck under 50 KB/s for 20s and fails over
+  # instead of crawling for days on a throttled mirror.
   local urls=(
-    "https://mirror.freedif.org/kali-images/current/$file"
-    "https://mirrors.tuna.tsinghua.edu.cn/kali-images/current/$file"
+    "https://kali.download/base-images/kali-2026.4/$file"
     "https://cdimage.kali.org/current/$file"
+    "https://mirrors.tuna.tsinghua.edu.cn/kali-images/current/$file"
+    "https://mirror.freedif.org/kali-images/current/$file"
   )
   local dl="/var/tmp/kali-dl"
   local f="$dl/kali.7z"
@@ -278,32 +394,72 @@ cmd_build_kali_vm() {
   # `7z t` is the completeness test: a truncated file fails it, a complete one
   # passes. So an interrupted download resumes instead of being trusted or lost.
   if [[ ! -f "$f" ]] || ! 7z t "$f" >/dev/null 2>&1; then
-    info "downloading the official Kali QEMU image (~4 GB, resumable)"
+    info "downloading the official Kali QEMU image (~3.9 GB, resumable — aborts mirrors slower than 50 KB/s)"
     local u ok=0
     for u in "${urls[@]}"; do
-      info "  from ${u%%/*}//$(echo "$u" | cut -d/ -f3)"
-      if curl -fL -C - --retry 3 --max-time 5400 -o "$f" "$u"; then ok=1; break; fi
-      warn "  mirror failed, trying the next one"
+      info "  from https://$(echo "$u" | cut -d/ -f3)"
+      if curl -fL -C - --retry 2 --retry-delay 3 --connect-timeout 12 --speed-limit 51200 --speed-time 20 --max-time 5400 -o "$f" "$u"; then ok=1; break; fi
+      warn "  mirror failed or too slow, trying the next one"
     done
-    ((ok)) || die "all mirrors failed — rerun to resume"
-    7z t "$f" >/dev/null 2>&1 || die "archive still incomplete — rerun to resume"
+    ((ok)) || die "all mirrors failed or too slow (<50 KB/s right now) — partial kept in $f; rerun later to resume"
+    7z t "$f" >/dev/null 2>&1 || die "archive still incomplete — rerun later to resume $f"
+  fi
+  local sums
+  sums=$(curl -fsSL --connect-timeout 10 --max-time 30 "https://kali.download/base-images/kali-2026.4/SHA256SUMS" 2>/dev/null | grep -F "$file" || true)
+  if [[ -n "$sums" ]]; then
+    info "verifying SHA256 checksum"
+    if ! ( cd "$dl" && sha256sum -c <<<"$sums" >/dev/null 2>&1 ); then
+      rm -f "$f"
+      die "SHA256 mismatch — deleted corrupt archive $f; rerun to download clean"
+    fi
+  else
+    warn "could not fetch SHA256SUMS — skipping checksum verification (7z integrity test passed)"
   fi
   info "extracting"
+  find "$dl" -maxdepth 3 -name '*.qcow2' -delete
   ( cd "$dl" && 7z x -y kali.7z >/dev/null ) || die "extract failed"
-  local img; img=$(find "$dl" -maxdepth 2 -name '*.qcow2' | head -1)
+  local img; img=$(find "$dl" -maxdepth 3 -name '*.qcow2' | head -1)
   [[ -n "$img" ]] || die "no .qcow2 inside the archive"
-  # The upstream image is already qcow2; only convert if it really is raw.
-  # (qemu-img's --output=json is nested child-first now, so the first '"format"'
-  # string is the backing file wrapper, not the image format — use the plain
-  # "file format:" line instead.)
+  chmod u+w "$img" 2>/dev/null || true
+  # Upstream Kali QEMU boots to a graphical desktop with sshd disabled. Enable
+  # sshd + password login offline so `cyberlab attack` (ssh kali@ip) works on
+  # the very first boot without opening virt-manager.
+  # guestfish does the work: virt-customize --run-command fails on this image
+  # ("command exited with an error"), while a plain upload + symlink is enough
+  # and needs no commands to run inside the guest.
+  if command -v guestfish >/dev/null 2>&1; then
+    info "enabling sshd + password auth in the golden base (offline)"
+    local sshconf; sshconf=$(mktemp)
+    printf 'PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n' > "$sshconf"
+    LIBGUESTFS_BACKEND=direct guestfish -a "$img" -i >/dev/null 2>&1 <<GF
+mkdir-p /etc/ssh/sshd_config.d
+upload $sshconf /etc/ssh/sshd_config.d/10-cyberlab.conf
+-ln-s /lib/systemd/system/ssh.service /etc/systemd/system/multi-user.target.wants/ssh.service
+sync
+GF
+    # guestfish with '-' prefixed commands always exits 0, so verify the write
+    if LIBGUESTFS_BACKEND=direct guestfish --ro -a "$img" -i cat /etc/ssh/sshd_config.d/10-cyberlab.conf >/dev/null 2>&1; then
+      ok "sshd pre-enabled in golden base"
+    else
+      warn "could not pre-enable sshd — enable it once via: virsh console $KALI_VM"
+    fi
+    rm -f "$sshconf"
+  else
+    warn "guestfish not installed — sshd is OFF in a fresh upstream Kali image (enable via virsh console)"
+  fi
+  # Move via a .part file in the destination dir so an interrupted write never
+  # leaves a half-written golden base behind.
+  local part="$IMAGES/.kali-base.qcow2.part"
+  rm -f "$part"
   if [[ "$(qemu-img info "$img" | awk -F': ' '/file format/{print $2; exit}')" == qcow2 ]]; then
-    mv -f "$img" "$KALI_VM_BASE"
+    mv -f "$img" "$part" || { rm -f "$part"; die "move into $IMAGES failed"; }
   else
     info "converting raw image to qcow2"
-    qemu-img convert -O qcow2 "$img" "$KALI_VM_BASE" || die "convert failed"
+    qemu-img convert -O qcow2 "$img" "$part" || { rm -f "$part"; die "convert failed"; }
   fi
-  chmod 0444 "$KALI_VM_BASE" 2>/dev/null || true
-  rm -f "$f"
+  chmod 0444 "$part"
+  mv -f "$part" "$KALI_VM_BASE"
+  rm -rf "$dl"
   ok "golden base ready ($(du -h "$KALI_VM_BASE" | cut -f1)): $KALI_VM_BASE"
   info "now: cyberlab attack"
 }
@@ -316,11 +472,15 @@ cmd_attack() {
   [[ -f "$KALI_VM_BASE" ]] || die "Kali golden base missing — run: cyberlab build-kali-vm"
   range_active || cmd_net up
 
+  if vm_exists "$KALI_VM" && ! disk_chain_ok "$KALI_VM"; then
+    warn "attack box '$KALI_VM' has a broken disk backing chain — recreating its overlay from the golden base"
+    cmd_destroy "$KALI_VM"
+  fi
   if ! vm_exists "$KALI_VM"; then
     info "no attack box yet — spawning it from the Kali base (${KALI_VM_RAM} MB, ${KALI_VM_CPUS} vcpu)"
     cmd_spawn "$KALI_VM" "$KALI_VM_RAM" "$KALI_VM_CPUS" --base kali
   else
-    [[ "$(virsh domstate "$KALI_VM" 2>/dev/null | head -1)" == running ]] \
+    vm_running "$KALI_VM" \
       || { info "starting $KALI_VM"; virsh start "$KALI_VM" >/dev/null || die "could not start $KALI_VM"; }
   fi
 
@@ -331,7 +491,16 @@ cmd_attack() {
   [[ -n "$ip" ]] || die "no DHCP lease for $KALI_VM — cyberlab ip $KALI_VM"
   ok "attack box: $KALI_VM @ $ip"
 
-  if [[ -f /run/cyberlab-vmroute.pid ]] && kill -0 "$(cat /run/cyberlab-vmroute.pid 2>/dev/null || echo 0)" 2>/dev/null; then
+  if command -v nc >/dev/null 2>&1; then
+    info "waiting for sshd on $ip:22 (up to 60s)"
+    for i in $(seq 1 30); do
+      nc -z -w2 "$ip" 22 >/dev/null 2>&1 && break
+      sleep 2
+    done
+    nc -z -w2 "$ip" 22 >/dev/null 2>&1 || die "sshd on $KALI_VM ($ip:22) is not answering — check console: virsh console $KALI_VM (login kali/kali, then: sudo systemctl enable --now ssh)"
+  fi
+
+  if vmroute_up; then
     ok "VM egress tunnel up — THM/HTB target subnets reachable"
   else
     warn "no VM egress tunnel: 'cyberlab vpn route up' first, or the box is range-only"
@@ -339,7 +508,7 @@ cmd_attack() {
 
   info "ssh kali@$ip  (default creds: kali/kali)"
   exec ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-           -o LogLevel=ERROR -o TERM=xterm-256color kali@"$ip"
+           -o ConnectTimeout=8 -o LogLevel=ERROR -o SetEnv=TERM=xterm-256color kali@"$ip"
 }
 
 cmd_ssh() {
@@ -347,30 +516,56 @@ cmd_ssh() {
   # the Kali attack box has the upstream default user; range VMs are lab/lab
   local user="${2:-$([[ "$name" == "$KALI_VM" ]] && echo kali || echo lab)}"
   local ip; ip=$(vm_ip "$name") || die "no DHCP lease for '$name' (is it running?)"
-  info "ssh $user@$ip  (default creds: lab/lab)"
+  local creds; creds=$([[ "$user" == kali ]] && echo kali/kali || echo lab/lab)
+  info "ssh $user@$ip  (default creds: $creds)"
   exec ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-           -o LogLevel=ERROR -o TERM=xterm-256color "$user"@"$ip"
+           -o ConnectTimeout=8 -o LogLevel=ERROR -o SetEnv=TERM=xterm-256color "$user"@"$ip"
 }
 
 cmd_destroy() {
   local name="${1:-}"; [[ -z "$name" ]] && die "usage: cyberlab destroy <name>"
-  [[ "$name" == debian12-base ]] && die "refusing to destroy the golden base image"
+  is_golden "$name" && die "refusing to destroy the golden base image '$name'"
   vm_exists "$name" || die "no such domain: $name"
   virsh destroy "$name" >/dev/null 2>&1 || true
   virsh undefine "$name" --remove-all-storage >/dev/null 2>&1 || virsh undefine "$name" >/dev/null 2>&1 || true
-  rm -f "$IMAGES/$name.qcow2" 2>/dev/null || true
-  ok "destroyed '$name' (disk removed)"
+  local target="$IMAGES/$name.qcow2"
+  if [[ -e "$target" && "$target" != "$BASE" && "$target" != "$KALI_VM_BASE" ]]; then
+    if referenced_disks | grep -qxF "$target"; then
+      warn "kept disk $target — still referenced by another domain"
+    else
+      rm -f "$target" 2>/dev/null || true
+    fi
+  fi
+  ok "destroyed '$name' (domain removed, overlay cleaned)"
 }
 
 # ============================================================================
 #  shell  — rootless Kali attack container
 # ============================================================================
 _ensure_kali() {
-  podman container exists "$KALI_CTR" 2>/dev/null && return 0
+  if podman container exists "$KALI_CTR" 2>/dev/null; then
+    if ! shell_net_matches_vpn; then
+      if vpn_up; then
+        info "VPN is up — recreating attack shell on the tunnel (killswitch applies)"
+      else
+        info "VPN is down — recreating attack shell on host network (pasta)"
+      fi
+      podman rm -f "$KALI_CTR" >/dev/null
+    else
+      podman start "$KALI_CTR" >/dev/null 2>&1 || true
+      return 0
+    fi
+  fi
   if ! podman image exists "$LAB_KALI_IMAGE" 2>/dev/null; then
-    warn "attack image not built yet — building it now (one time, needs internet)"
-    warn "this pulls ~1.5 GB; run 'cyberlab build-kali' yourself to see progress"
-    cmd_build_kali || die "image build failed"
+    if [[ -t 0 && -t 1 ]]; then
+      warn "attack image '$LAB_KALI_IMAGE' is not built yet (~1 GB download; wordlists mounted from host)"
+      local ans=""
+      read -r -p "build it now? [y/N] " ans </dev/tty || ans=""
+      [[ "$ans" =~ ^[yY]$ ]] || die "aborted — run 'cyberlab build-kali' when ready, or use local VMs: cyberlab spawn target1"
+      cmd_build_kali || die "image build failed"
+    else
+      die "attack image not built — run: cyberlab build-kali (or use local VMs now: cyberlab spawn target1)"
+    fi
   fi
   info "creating attack container"
   # podman >= 6 uses pasta; slirp4netns was removed. Default networking is correct.
@@ -379,12 +574,18 @@ _ensure_kali() {
     netargs=(--network "container:$VPN_CTR")
     info "binding attack shell to the VPN container's network stack"
   fi
+  local mounts=(-v "$WORK:/work:Z" -v "$HOME/vpn:/vpn:ro,Z")
+  if [[ -d /usr/share/seclists ]]; then
+    mounts+=(-v "/usr/share/seclists:/usr/share/seclists:ro")
+  fi
+  if [[ -d /usr/share/wordlists ]]; then
+    mounts+=(-v "/usr/share/wordlists:/usr/share/wordlists:ro")
+  fi
   podman create --name "$KALI_CTR" \
     --hostname kali \
     "${netargs[@]}" \
     --cap-add NET_ADMIN --cap-add NET_RAW \
-    -v "$WORK:/work:Z" \
-    -v "$HOME/vpn:/vpn:ro,Z" \
+    "${mounts[@]}" \
     -w /work \
     -e TERM=xterm-256color \
     --security-opt no-new-privileges=false \
@@ -395,7 +596,6 @@ _ensure_kali() {
 cmd_shell() {
   need podman
   _ensure_kali
-  podman start "$KALI_CTR" >/dev/null 2>&1 || true
 
   # `cyberlab shell <cmd...>` runs one command and exits — scriptable, no TTY.
   # Plain `cyberlab shell` drops you into an interactive bash.
@@ -406,6 +606,9 @@ cmd_shell() {
   if vpn_up; then ok "VPN active — shell traffic egresses through the tunnel"
   else info "no VPN; traffic uses host internet (fine for HackerOne/PortSwigger)"; fi
   info "work dir: $WORK  ->  /work   |  vpn configs: /vpn"
+  if [[ -d /usr/share/seclists ]]; then
+    info "wordlists: /usr/share/seclists and /usr/share/wordlists (read-only from host)"
+  fi
   exec podman exec -it -w /work "$KALI_CTR" /bin/bash
 }
 
@@ -442,6 +645,7 @@ cmd_pkgs() {
            "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $* && apt-get clean && rm -rf /var/lib/apt/lists/*"; then
         podman commit "$ctr" "$LAB_KALI_IMAGE" >/dev/null && ok "image updated with: $*"
         podman rm -f "$ctr" >/dev/null 2>&1
+        podman image prune -f >/dev/null 2>&1 || true
         _rebuild_shell_hint
       else
         podman rm -f "$ctr" >/dev/null 2>&1
@@ -456,6 +660,7 @@ cmd_pkgs() {
            "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade && apt-get clean && rm -rf /var/lib/apt/lists/*"; then
         podman commit "$ctr" "$LAB_KALI_IMAGE" >/dev/null && ok "image upgraded"
         podman rm -f "$ctr" >/dev/null 2>&1
+        podman image prune -f >/dev/null 2>&1 || true
         _rebuild_shell_hint
       else
         podman rm -f "$ctr" >/dev/null 2>&1
@@ -476,6 +681,7 @@ cmd_rebuild() {
   info "rebuilding $LAB_KALI_IMAGE from upstream (podman build --pull=always)"
   podman build --pull=always --network=pasta -t "$LAB_KALI_IMAGE" \
     -f "$LAB_ROOT/etc/Containerfile" "$LAB_ROOT/etc" || die "rebuild failed"
+  podman image prune -f >/dev/null 2>&1 || true
   ok "rebuilt from latest kali-rolling"
   _rebuild_shell_hint
 }
@@ -484,13 +690,14 @@ cmd_build_kali() {
   need podman
   local cf="$LAB_ROOT/etc/Containerfile"
   [[ -f "$cf" ]] || die "missing $cf"
-  info "building $LAB_KALI_IMAGE (one time, ~1.5 GB download)"
+  info "building $LAB_KALI_IMAGE (tools baked in; ~4.3 GB of wordlists mounted from host, not downloaded)"
   # Build with normal networking — the build must NOT inherit the VPN netns,
   # which has no default route by design.
   podman build --network=pasta -t "$LAB_KALI_IMAGE" -f "$cf" "$LAB_ROOT/etc" \
-    || die "build failed (check internet connectivity)"
+    || die "build failed (check internet connectivity — Kali CDN is slow on throttled links)"
+  podman image prune -f >/dev/null 2>&1 || true
   ok "built $LAB_KALI_IMAGE"
-  info "recreate the shell to use it: podman rm -f $KALI_CTR && cyberlab shell"
+  _rebuild_shell_hint
 }
 
 cmd_bootstrap_kali() {
@@ -513,35 +720,41 @@ cmd_vpn() {
       # Clear a stopped/crashed container so the name is free.
       podman rm -f "$VPN_CTR" >/dev/null 2>&1 || true
       local d; d=$(dirname "$cfg"); local f; f=$(basename "$cfg")
-      info "starting tunnel container ($f)"
+      local vimage="$VPN_IMAGE"
+      podman image exists "$VPN_CACHED_IMAGE" 2>/dev/null && vimage="$VPN_CACHED_IMAGE"
+      info "starting tunnel container ($f) from $vimage"
       podman run -d --name "$VPN_CTR" \
         --cap-add NET_ADMIN --device /dev/net/tun \
         -v "$d:/vpn:ro,Z" \
         -v "$LAB_ROOT/etc/vpn-start.sh:/vpn-start.sh:ro,Z" \
-        "$VPN_IMAGE" \
+        "$vimage" \
         sh /vpn-start.sh "$f" \
         >/dev/null || die "failed to start VPN container"
 
       printf 'establishing tunnel'
       local tun=0
-      for _ in $(seq 1 60); do
+      for _ in $(seq 1 90); do
         printf '.'
         if podman logs "$VPN_CTR" 2>&1 | grep -q 'KILLSWITCH ACTIVE'; then tun=1; break; fi
-        if podman logs "$VPN_CTR" 2>&1 | grep -q 'TUNNEL FAILED'; then break; fi
+        if podman logs "$VPN_CTR" 2>&1 | grep -qE 'TUNNEL FAILED|could not install openvpn'; then break; fi
+        if [[ "$(podman inspect -f '{{.State.Running}}' "$VPN_CTR" 2>/dev/null)" != true ]]; then break; fi
         sleep 2
       done; echo
       if [[ $tun != 1 ]]; then
         warn "tunnel did not establish. Logs:"
         podman logs --tail 25 "$VPN_CTR" 2>&1 | sed 's/^/    /'
+        warn "clean up with: cyberlab vpn down"
         return 1
       fi
 
-      if podman container exists "$KALI_CTR" 2>/dev/null; then
-        warn "attack container predates the tunnel — recreate it to use the VPN:"
-        warn "  podman rm -f $KALI_CTR && cyberlab shell"
+      if [[ "$vimage" != "$VPN_CACHED_IMAGE" ]]; then
+        if podman commit "$VPN_CTR" "$VPN_CACHED_IMAGE" >/dev/null 2>&1; then
+          podman image prune -f >/dev/null 2>&1 || true
+          ok "cached openvpn into $VPN_CACHED_IMAGE — future 'vpn up' skips apk download"
+        fi
       fi
       ok "VPN up (tunnel inside container $VPN_CTR)"
-      info "verify: cyberlab vpn status"
+      info "verify: cyberlab vpn status  |  next 'cyberlab shell' auto-attaches to the tunnel"
       ;;
     down)
       local had=0
@@ -552,14 +765,14 @@ cmd_vpn() {
       podman rm -f "$KALI_CTR" >/dev/null 2>&1 || true
       podman rm -f "$VPN_CTR"  >/dev/null 2>&1 || true
       if (( had )); then
-        ok "VPN stopped (attack shell removed too — it was bound to the tunnel)"
+        ok "VPN stopped (attack shell removed — next 'cyberlab shell' recreates it on host network)"
       else
         info "VPN was not running"
       fi
       ;;
     status)
       if vpn_up; then
-        local ip routes
+        local ip routes routes6
         ip=$(podman exec "$VPN_CTR" sh -c 'ip -4 -o addr show tun0 2>/dev/null | awk "{print \$4}"' 2>/dev/null | tr -d '\n' || true)
         ok "tunnel container running${ip:+ — tun0 $ip}"
         routes=$(podman exec "$VPN_CTR" ip -4 route 2>/dev/null || true)
@@ -587,12 +800,19 @@ cmd_vpn() {
           warn "no --mssfix on the openvpn process — TCP may stall inside the tunnel"
         fi
         grep -q 'tun0' <<<"$routes" && grep 'tun0' <<<"$routes" | sed 's/^/    /'
-        if podman logs "$VPN_CTR" 2>&1 | grep -q 'KILLSWITCH ACTIVE'; then
-          info "attack shell shares this netns: podman rm -f $KALI_CTR && cyberlab shell"
+        if podman container exists "$KALI_CTR" 2>/dev/null; then
+          if shell_net_matches_vpn; then
+            ok "attack shell is attached to this tunnel"
+          else
+            warn "attack shell is NOT on this tunnel yet — run 'cyberlab shell' (auto-attaches)"
+          fi
+        else
+          info "attack shell not running — 'cyberlab shell' starts one on this tunnel"
         fi
       else
-        info "VPN not running"
+        info "container VPN not running"
       fi
+      if vmroute_up; then info "VM egress tunnel ('cyberlab vpn route') is also up (separate host tunnel)"; fi
       ;;
     route)
       # Let the VM range reach the platform's target subnets. The range is
@@ -607,18 +827,18 @@ cmd_vpn() {
           local rcfg="${1:-$OVPN_DEFAULT}"
           [[ -f "$rcfg" ]] || die "ovpn config not found: $rcfg"
           rcfg="$(readlink -f "$rcfg")"
-          [[ $EUID -eq 0 ]] || exec sudo -- "$0" vpn route up "$rcfg"
+          [[ $EUID -eq 0 ]] || exec pkexec "$SELF" vpn route up "$rcfg"
           [[ -x $helper ]] || install -Dm755 "$LAB_ROOT/etc/vm-route.sh" "$helper"
           "$helper" up "$rcfg"
           info "now: cyberlab spawn <name> [ram]  then  cyberlab ssh <name>"
           info "the VM reaches the pushed subnets only; its DNS still comes from the host"
           ;;
         down)
-          [[ $EUID -eq 0 ]] || exec sudo -- "$0" vpn route down
+          [[ $EUID -eq 0 ]] || exec pkexec "$SELF" vpn route down
           [[ -x $helper ]] && "$helper" down || info "vm-route was never installed"
           ;;
         status)
-          [[ $EUID -eq 0 ]] || exec sudo -- "$0" vpn route status
+          [[ $EUID -eq 0 ]] || exec pkexec "$SELF" vpn route status
           [[ -x $helper ]] && "$helper" status || info "vm-route not installed yet"
           ;;
         *) die "usage: cyberlab vpn route {up [config.ovpn] | down | status}" ;;
@@ -633,8 +853,15 @@ cmd_vpn() {
 # ============================================================================
 cmd_clean() {
   info "stopping VPN + attack shell"
+  if podman container exists "$KALI_CTR" 2>/dev/null; then
+    if [[ "$(shell_net_mode)" == container:* ]]; then
+      podman rm -f "$KALI_CTR" >/dev/null 2>&1 || true
+      ok "removed VPN-bound attack shell (next 'cyberlab shell' recreates it)"
+    else
+      podman stop "$KALI_CTR" >/dev/null 2>&1 && ok "attack container stopped (kept for reuse)" || true
+    fi
+  fi
   podman rm -f "$VPN_CTR" >/dev/null 2>&1 || true
-  podman stop "$KALI_CTR" >/dev/null 2>&1 && ok "attack container stopped (kept for reuse)" || true
 
   local n
   for n in $(virsh list --name 2>/dev/null); do
@@ -642,35 +869,45 @@ cmd_clean() {
   done
 
   info "checking for orphan overlays"
-  local doms img base
+  local doms used img base
   doms=$(virsh list --all --name 2>/dev/null | grep -v '^$' || true)
+  used=$(referenced_disks || true)
   shopt -s nullglob
   for img in "$IMAGES"/*.qcow2; do
     base=$(basename "$img" .qcow2)
-    [[ "$base" == debian12-base ]] && continue
-    if ! grep -qx "$base" <<<"$doms"; then
-      if rm -f "$img" 2>/dev/null; then ok "removed orphan $base"
-      else warn "orphan $base needs root to remove: sudo rm -f $img"; fi
-    fi
+    is_golden "$base" && continue
+    if grep -qx "$base" <<<"$doms" || grep -qxF "$img" <<<"$used"; then continue; fi
+    if rm -f "$img" 2>/dev/null; then ok "removed orphan $base"
+    else warn "orphan $base needs root to remove: pkexec rm -f $img"; fi
   done
   shopt -u nullglob
-  ok "clean done"
+  podman image prune -f >/dev/null 2>&1 || true
+  ok "clean done (golden bases and tagged images untouched)"
 }
 
 cmd_up() {
   cmd_net up
-  # The Kali VM is the main attack box. If it exists (or its golden base does),
-  # bring it up; only fall back to the podman attack shell when there is no VM.
+  # The Kali VM is the main attack box when present. Never auto-download multi-GB
+  # images from `up` — print exact commands instead and keep the range usable.
   if vm_exists "$KALI_VM"; then
-    [[ "$(virsh domstate "$KALI_VM" 2>/dev/null | head -1)" == running ]] \
-      || virsh start "$KALI_VM" >/dev/null 2>&1 || true
-    ok "range up — attack box '$KALI_VM' running: 'cyberlab attack' to ssh in"
+    if vm_running "$KALI_VM"; then
+      ok "range up — attack box '$KALI_VM' running: 'cyberlab attack' to ssh in"
+    elif disk_chain_ok "$KALI_VM" && virsh start "$KALI_VM" >/dev/null 2>&1; then
+      ok "range up — attack box '$KALI_VM' running: 'cyberlab attack' to ssh in"
+    else
+      warn "range up (air-gapped), but '$KALI_VM' could not start — run 'cyberlab attack' (auto-repairs overlays)"
+    fi
   elif [[ -f "$KALI_VM_BASE" ]]; then
     ok "range up — no attack box yet: 'cyberlab attack' spawns it from the Kali base"
   else
-    podman container exists "$KALI_CTR" 2>/dev/null || _ensure_kali
-    podman start "$KALI_CTR" >/dev/null 2>&1 || true
-    ok "range up — 'cyberlab shell' to attack, 'cyberlab spawn <name>' for a target VM"
+    ok "range up (air-gapped 10.10.10.0/24) — local target VMs work right now: cyberlab spawn target1"
+    if podman image exists "$LAB_KALI_IMAGE" 2>/dev/null; then
+      info "Kali container ready — 'cyberlab shell' starts it"
+    else
+      info "attack tooling not downloaded yet (saves ~4-18 GB of disk and bandwidth until you choose):"
+      info "  Kali container image (~1 GB pull, tools only):  cyberlab build-kali"
+      info "  Kali VM base (~3.9 GB pull, ~14 GB unpacked):   cyberlab build-kali-vm"
+    fi
   fi
 }
 
@@ -679,16 +916,16 @@ cmd_help() {
 ${B}cyberlab${Z} — cybersecurity practice environment
 
 ${C}DAILY${Z}
-  cyberlab doctor              health check everything
-  cyberlab up                  bring the range + attack shell online
-  cyberlab shell               enter the Kali attack container (rootless, disposable)
+  cyberlab doctor              health check (air-gap, VM backing chains, VPN, resources)
+  cyberlab up                  bring the air-gapped range up (never auto-downloads images)
+  cyberlab shell               enter the Kali container (auto-attaches to VPN if tunnel is up)
   cyberlab shell <cmd...>      run one command in it, non-interactive (scriptable)
-  cyberlab work                show \$LAB/work dir
+  cyberlab work                show \$LAB/work dir (host wordlists mounted read-only at /usr/share/*)
 
 ${C}TUNNEL${Z}  (container-held, host routing never touched)
-  cyberlab vpn up [cfg.ovpn]   start tunnel (default: THM ${OVPN_DEFAULT##*/})
-  cyberlab vpn status          show tun0 + public egress IP
-  cyberlab vpn down            tear it down
+  cyberlab vpn up [cfg.ovpn]   start tunnel (default: THM ${OVPN_DEFAULT##*/}); caches openvpn after 1st run
+  cyberlab vpn status          killswitch checks (IPv4/IPv6), mssfix, shell attachment, VM route state
+  cyberlab vpn down            tear it down (shell auto-rebinds to host network next time)
 
 ${C}VM EGRESS${Z}  (the one controlled hole in the air gap — needs root)
   cyberlab vpn route up [cfg]  let the VM range reach the platform's targets
@@ -697,18 +934,18 @@ ${C}VM EGRESS${Z}  (the one controlled hole in the air gap — needs root)
 
 ${C}VMs${Z}  (air-gapped range 10.10.10.0/24)
   cyberlab net up|down|status  manage the isolated bridge
-  cyberlab attack              the Kali VM attack box (spawn if missing, ssh in)
-  cyberlab build-kali-vm       one-time: download the Kali QEMU image as a base
+  cyberlab attack              the Kali VM attack box (spawn if missing, self-heal broken overlay, ssh in)
+  cyberlab build-kali-vm       download Kali QEMU base, verify SHA256, pre-enable sshd (0444)
   cyberlab spawn <name> [ram] [cpus] [--base kali]
                                clone golden image -> throwaway VM
   cyberlab ls                  list VMs, state, IP, disk use
   cyberlab ip <name>           print a VM's lease
-  cyberlab ssh <name>          ssh in (lab/lab)
-  cyberlab destroy <name>      delete VM + overlay disk
+  cyberlab ssh <name>          ssh in (lab/lab, or kali/kali on kali-attack)
+  cyberlab destroy <name>      delete VM + its overlay disk (golden bases refused)
 
 ${C}HYGIENE${Z}
-  cyberlab clean               stop everything, remove orphan disks
-  cyberlab build-kali          build the attack image (tools baked in, one time)
+  cyberlab clean               stop everything, remove true orphan overlays, prune <none> images
+  cyberlab build-kali          build the attack image (tools baked in; wordlists mounted from host)
 
 ${C}TOOLS / UPDATES${Z}  (run on host network, so the VPN killswitch is irrelevant)
   cyberlab pkgs install <pkg>  add tools to the image, persistent across runs
@@ -718,9 +955,9 @@ ${C}TOOLS / UPDATES${Z}  (run on host network, so the VPN killswitch is irreleva
 
 ${C}SECURITY MODEL${Z}
   • range: no <forward>/NAT -> guests cannot reach internet or your LAN
-  • base image is 0444 -> no VM can corrupt the template
+  • base images are 0444 and protected from clean/destroy -> templates cannot be corrupted/deleted
   • overlays are CoW -> destroy = gone, no residue
-  • VPN in container -> a dropped tunnel cannot leak your real IP
+  • VPN in container -> a dropped tunnel cannot leak your real IP; shell auto-binds to VPN state
   • tooling in container, untrusted payloads in VM (kernel boundary)
 EOF
 }

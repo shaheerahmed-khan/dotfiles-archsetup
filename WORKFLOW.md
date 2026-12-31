@@ -47,7 +47,7 @@ cyberlab vpn status                    # trust but verify
 cyberlab shell
 ```
 
-From a **VM** instead of the attack shell (opt-in, asks for sudo):
+From a **VM** instead of the attack shell (opt-in, asks for pkexec):
 
 ```bash
 cyberlab vpn route up                  # open the one hole: range -> tunnel
@@ -213,13 +213,14 @@ export ll="ls -lah"              # or whatever you like; the image has vim, less
 | Shell has no tools | old/blank shell | `podman rm -f kali-attacker; cyberlab shell` |
 | Shell can't reach tunnel | created before VPN | `cyberlab vpn down; cyberlab vpn up; cyberlab shell` |
 | VM has no IP | slow boot | `cyberlab ip <name>`, or `virsh console <name>` |
-| `cyberlab doctor` < 16 | state drift | `sudo ./bootstrap.sh --skip-pkgs` |
+| `cyberlab doctor` < 16 | state drift | `pkexec ./bootstrap.sh --skip-pkgs` |
 
 ---
 
 ## 10. What to never do
 
 - Do not run the base image domain directly — it is deleted; always `cyberlab spawn`.
+  A `*base*.qcow2` is `0444` and `cyberlab destroy` will refuse to delete it on purpose.
 - Do not add a `<forward>` to `cyber-range`; that breaks the air-gap.
 - Do not run untrusted binaries in the container thinking it is isolation — it
   shares your kernel. Use a VM.

@@ -32,7 +32,7 @@ you pulled from a target — goes in a **VM**, which is the actual kernel bounda
 ```bash
 cd ~/dev/personal/cyber
 ./bootstrap.sh --dry-run     # preview every change
-sudo ./bootstrap.sh          # apply
+pkexec ./bootstrap.sh        # apply (polkit prompt — never sudo)
 newgrp libvirt               # or log out/in
 ```
 
@@ -43,7 +43,7 @@ newgrp libvirt               # or log out/in
    route rules that forwarded lab traffic out to the real LAN**
    (`-A ufw-user-forward -i virbr0 -o wlan0 -j ACCEPT` and `... -i vibr0 -o 192.168.100.148`).
    These defeated the air-gap and are the main thing this cleanup fixes.
-3. Makes `/var/lib/libvirt/images` `root:libvirt 2775` → you create overlays **without sudo**.
+3. Makes `/var/lib/libvirt/images` `root:libvirt 2775` → you create overlays **without root**.
 4. Re-locks the base image at `0444`.
 5. Deletes orphan overlays with no matching domain.
 6. Starts `cyber-range` and asserts it has no `<forward>`.
@@ -135,7 +135,7 @@ nothing else. When a box needs to be hit from a guest instead of the attack
 shell, open the one controlled hole:
 
 ```bash
-cyberlab vpn route up                       # host tunnel + NAT + 2 FORWARD rules (asks for sudo)
+cyberlab vpn route up                       # host tunnel + NAT + 2 FORWARD rules (asks for pkexec)
 cyberlab spawn target-01                    # now the guest can reach the pushed subnets
 cyberlab ssh target-01                      # from inside: ping / curl the target IP
 cyberlab vpn route status                   # tunnel, pushed routes, rule count
@@ -176,7 +176,7 @@ cyberlab attack                   # spawn if missing, start it, ssh in as kali/k
 
 With egress (THM/HTB targets from the VM):
 ```bash
-cyberlab vpn route up             # range -> tunnel (asks for sudo)
+cyberlab vpn route up             # range -> tunnel (asks for pkexec)
 cyberlab attack                   # inside: nmap -sV <target IP>
 cyberlab vpn route down
 ```
@@ -216,7 +216,7 @@ cyberlab destroy target-01        # wipe it completely
 - It never opens or edits `debian12-base.qcow2` — always clone.
 - It never adds a `<forward>`/NAT rule to `cyber-range`.
 - It never touches your host routing table or `/etc/resolv.conf` for VPN work.
-- It never asks for sudo (except one-time `bootstrap.sh`).
+- It never asks for sudo — the one root step is `pkexec ./bootstrap.sh`, and `vpn route up` elevates through `pkexec`.
 
 ---
 
@@ -227,12 +227,21 @@ cyberlab destroy target-01        # wipe it completely
 ├── bin/cyberlab                 # the CLI
 ├── bootstrap.sh            # one-time root setup (idempotent, --dry-run)
 ├── etc/cyber-range.xml     # air-gapped libvirt network definition
+├── etc/vm-route.sh         # installed root-owned as /usr/local/libexec/cyberlab-vmroute
+├── etc/vpn-start.sh        # container-side tunnel bootstrap (DCO off, mssfix, killswitch)
+├── etc/Containerfile       # attack container image
+├── scripts/bake-kali-base.sh   # promote kali-attack changes into the golden base
 ├── etc/packages.txt        # tooling manifest (repo + aur:)
 ├── work/                   # shared with container at /work — engagement notes
 ├── logs/
 └── vms/                    # (unused; overlays live in /var/lib/libvirt/images
                             #  because /home/phoenix is 0700 and qemu cannot read it)
 ```
+
+`cyberlab doctor` runs 16 checks (libvirt URI, bridge/network, air-gap forward rules,
+UFW default policy + DHCP/DNS rules, base image 0444 and disk-chain integrity,
+mirror/VPN image cache, root-owned route helper, sshd reachability…). Green = 16/16;
+anything less is real drift, not a false alarm.
 
 ---
 
@@ -241,12 +250,15 @@ cyberlab destroy target-01        # wipe it completely
 | Symptom | Fix |
 | --- | --- |
 | Range shows inactive though the bridge exists | you are on `qemu:///session`; `export LIBVIRT_DEFAULT_URI=qemu:///system` |
-| `net-start: Network is already in use by interface vibr-cyber` | stale bridge — `sudo bootstrap.sh --skip-pkgs` |
+| `net-start: Network is already in use by interface vibr-cyber` | stale bridge — `pkexec bootstrap.sh --skip-pkgs` |
 | `cyberlab shell` has no tools | `cyberlab build-kali`, then `podman rm -f kali-attacker` |
 | `cyberlab vpn up` hangs, log says `dco_new_peer: Operation not permitted` | DCO not disabled — see `etc/vpn-start.sh` |
-| `cyberlab spawn` says image dir not writable | `sudo bootstrap.sh --skip-pkgs` |
+| `cyberlab spawn` says image dir not writable | `pkexec bootstrap.sh --skip-pkgs` |
 | VM cannot reach the THM/HTB target | the air gap is on — `cyberlab vpn route up`, then recreate the VM shell |
-| `vpn route up` fails in FORWARD/NAT | helper not installed root-owned — run it once: `sudo cyberlab vpn route up` |
+| `vpn route up` fails in FORWARD/NAT | helper not installed root-owned — run it once: `pkexec cyberlab vpn route up` (installs `/usr/local/libexec/cyberlab-vmroute`) |
+| `cyberlab destroy` refuses with "base image" | by design — the golden `*base*.qcow2` is protected; destroy the overlay name instead |
+| `cyberlab attack` spawns a fresh VM | auto-heal: if the overlay is missing or its disk chain is broken it rebuilds from the base and restarts sshd |
+| `cyberlab build-kali-vm` download is slow or the mirror 404s | it fails over across mirrors with a speed floor and a SHA256 check; an interrupted run resumes instead of restarting |
 | VM gets no DHCP lease | `virsh net-dhcp-leases cyber-range`; check the VM booted (`virsh console <name>`) |
 | `cyberlab shell` has no internet with **no VPN** | `podman run --rm localhost/lab-kali ping -c1 1.1.1.1` to test pasta |
 | `cyberlab shell` has no internet **with VPN** | expected — the killswitch removes the default route; only `10.48.0.0/12` is routed |
