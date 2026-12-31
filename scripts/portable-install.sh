@@ -147,6 +147,11 @@ map_pkg() {
         libva-mesa-driver) printf '%s' 'mesa-va-drivers' ;;
         nvidia-utils) printf '%s' 'nvidia-driver' ;;
         nvidia-settings) printf '%s' 'nvidia-settings' ;;
+        # cyber range stack
+        libvirt) printf '%s' 'libvirt-daemon-system libvirt-clients virtinst' ;;
+        qemu-full) printf '%s' 'qemu-system-x86 qemu-utils' ;;
+        openbsd-netcat) printf '%s' 'netcat-openbsd' ;;
+        bridge-utils) printf '%s' 'bridge-utils' ;;
         *) printf '%s' "$pkg" ;;
       esac
       ;;
@@ -193,6 +198,10 @@ map_pkg() {
         vulkan-radeon) printf '%s' 'mesa-vulkan-drivers' ;;
         libva-mesa-driver) printf '%s' 'mesa-va-drivers' ;;
         nvidia-utils) printf '%s' 'nvidia-driver' ;;
+        # cyber range stack
+        libvirt) printf '%s' 'libvirt virt-install' ;;
+        qemu-full) printf '%s' 'qemu-kvm qemu-img' ;;
+        openbsd-netcat) printf '%s' 'nmap-ncat' ;;
         *) printf '%s' "$pkg" ;;
       esac
       ;;
@@ -615,6 +624,46 @@ PORTABLE_APP_PKGS=(
   gvfs
 )
 
+# The air-gapped VM range (cyber/bin/cyberlab in this repo). QEMU/libvirt for the
+# local VMs, podman for the container attack shell, openvpn for opt-in egress.
+PORTABLE_CYBER_PKGS=(
+  libvirt qemu-full dnsmasq bridge-utils
+  podman openvpn nmap openbsd-netcat
+  tmux
+)
+
+setup_cyber_range() {
+  [ "${DOTFILES_NO_CYBER:-0}" = "1" ] && return 0
+  step "Cyber Range (cyberlab)"
+
+  if [ ! -x "$DOTFILES_DIR/cyber/bin/cyberlab" ]; then
+    warn "cyber/bin/cyberlab missing from this checkout — skipping range setup"
+    return 0
+  fi
+
+  install_available "${PORTABLE_CYBER_PKGS[@]}"
+
+  if [ "${DOTFILES_DRY_RUN:-0}" != "1" ]; then
+    if getent group libvirt >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then
+      run_root usermod -aG libvirt,kvm "${USER:-$(id -un)}" 2>/dev/null || true
+    fi
+    if command -v systemctl >/dev/null 2>&1; then
+      run_root systemctl enable --now libvirtd 2>/dev/null \
+        || run_root systemctl enable --now virtqemud.socket 2>/dev/null \
+        || warn "Could not enable libvirtd"
+    fi
+  fi
+
+  if [ -x "$DOTFILES_DIR/link.sh" ]; then
+    bash "$DOTFILES_DIR/link.sh" >/dev/null 2>&1 || warn "link.sh reported a problem"
+  fi
+
+  ok "Cyber range CLI: $HOME/.local/bin/cyberlab (re-login for the libvirt group)"
+  info "Next (root, once):    $(command -v pkexec >/dev/null 2>&1 && echo pkexec || echo sudo) $DOTFILES_DIR/cyber/bootstrap.sh"
+  info "Then (big download):  cyberlab build-kali-vm   # ~3.9 GB Kali base"
+  info "Offline instead:      cyberlab up && cyberlab spawn target1"
+}
+
 apply_gpu_packages() {
   case "$GPU_TYPE" in
     nvidia) install_available nvidia-utils nvidia-settings ;;
@@ -655,6 +704,7 @@ main() {
     install_available "${PORTABLE_APP_PKGS[@]}"
     apply_gpu_packages
     apply_microcode
+    setup_cyber_range
   fi
 
   apply_tracked_themes

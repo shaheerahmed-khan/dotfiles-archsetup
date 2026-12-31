@@ -321,6 +321,7 @@ select_components() {
   INSTALL_DEV=false
   INSTALL_APPS=false
   INSTALL_SYSTEM=false
+  INSTALL_CYBER=false
   INSTALL_ALL=false
 
   choice=$(select_menu "Installation Scope" \
@@ -331,6 +332,7 @@ select_components() {
     "⌨  Dev Tools (Git + Lazygit + Bat + Fastfetch)" \
     "📦 Apps (Obsidian + Kvantum + GTK themes)" \
     "⚡ System Tuning (Sysctl + Cpupower + Microcode)" \
+    "🛡  Cyber range (cyberlab + libvirt/QEMU/podman)" \
     "🔧 Custom (pick each component)")
 
   case "$choice" in
@@ -341,7 +343,8 @@ select_components() {
     5) INSTALL_DEV=true ;;
     6) INSTALL_APPS=true ;;
     7) INSTALL_SYSTEM=true ;;
-    8)
+    8) INSTALL_CYBER=true ;;
+    9)
       echo ""
       confirm "  Install Desktop (Hyprland/Waybar/Rofi)?" y && INSTALL_DESKTOP=true
       confirm "  Install Terminals (Kitty/Alacritty)?" y && INSTALL_TERMINAL=true
@@ -349,6 +352,7 @@ select_components() {
       confirm "  Install Dev Tools (Git/Lazygit/Bat)?" y && INSTALL_DEV=true
       confirm "  Install Apps (Obsidian/Kvantum/GTK)?" y && INSTALL_APPS=true
       confirm "  Apply System Tuning?" y && INSTALL_SYSTEM=true
+      confirm "  Install the Cyber range (cyberlab + VM tooling)?" y && INSTALL_CYBER=true
       ;;
     *) err "Invalid choice"; exit 1 ;;
   esac
@@ -360,6 +364,7 @@ select_components() {
     INSTALL_DEV=true
     INSTALL_APPS=true
     INSTALL_SYSTEM=true
+    INSTALL_CYBER=true
   fi
 
   echo ""
@@ -370,6 +375,7 @@ select_components() {
   $INSTALL_DEV       && echo -e "  ${GREEN}✓${NC} Dev Tools"
   $INSTALL_APPS      && echo -e "  ${GREEN}✓${NC} Apps"
   $INSTALL_SYSTEM    && echo -e "  ${GREEN}✓${NC} System Tuning"
+  $INSTALL_CYBER     && echo -e "  ${GREEN}✓${NC} Cyber range"
   echo ""
 }
 
@@ -519,6 +525,35 @@ install_packages() {
   fi
 
   ok "Packages installed"
+}
+
+# ══════════════════════════════════════════════════════════
+#  CYBER RANGE
+# ══════════════════════════════════════════════════════════
+install_cyber_range() {
+  $INSTALL_CYBER || return 0
+  step "Cyber Range (cyberlab)"
+
+  if [ ! -x "$DOTFILES_DIR/cyber/bin/cyberlab" ]; then
+    warn "cyber/bin/cyberlab missing from this checkout — skipping range setup"
+    return 0
+  fi
+
+  # VM/QEMU libvirt stack + container attack shell. The range stays air-gapped:
+  # nothing here adds a host route or NAT rule (see cyber/bootstrap.sh).
+  local -a pkgs=(libvirt qemu-full podman openvpn nmap tmux bridge-utils dnsmasq)
+  info "Installing range tooling (${#pkgs[@]} packages)..."
+  sudo pacman -S --needed --noconfirm "${pkgs[@]}" || warn "Some range packages failed"
+
+  sudo usermod -aG libvirt,kvm "$USER" 2>/dev/null || true
+  sudo systemctl enable --now libvirtd.service 2>/dev/null || warn "Could not enable libvirtd"
+
+  link "$DOTFILES_DIR/cyber/bin/cyberlab" "$HOME/.local/bin/cyberlab"
+
+  ok "Cyber range CLI linked: $HOME/.local/bin/cyberlab"
+  info "Next (root, once):    pkexec $DOTFILES_DIR/cyber/bootstrap.sh"
+  info "Then (big download):  cyberlab build-kali-vm   # ~3.9 GB Kali base"
+  info "Offline instead:      cyberlab up && cyberlab spawn target1"
 }
 
 # ══════════════════════════════════════════════════════════
@@ -912,6 +947,7 @@ main() {
   confirm "  Proceed?" y || exit 0
 
   install_packages
+  install_cyber_range
   setup_dev_toolchains
   link_dotfiles
   wire_vaults

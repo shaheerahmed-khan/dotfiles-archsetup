@@ -308,44 +308,59 @@ fi
 if ((SKIP_PKGS)); then
 	say "skipping package install (--skip-pkgs)"
 else
-	MANIFEST="$LAB_ROOT/etc/packages.txt"
-	[[ -f "$MANIFEST" ]] || die "missing $MANIFEST"
-	repo_pkgs=()
-	aur_pkgs=()
-	while IFS= read -r line || [[ -n "$line" ]]; do
-		line="${line%%#*}" # strip inline + full-line comments
-		line="$(printf '%s' "$line" | tr -d '[:space:]')"
-		[[ -z "$line" ]] && continue
-		if [[ "$line" == aur:* ]]; then aur_pkgs+=("${line#aur:}"); else repo_pkgs+=("$line"); fi
-	done <"$MANIFEST"
-
-	say "Installing ${#repo_pkgs[@]} repo package(s)"
-	missing_repo=()
-	for p in "${repo_pkgs[@]}"; do
-		pacman -Qq "$p" >/dev/null 2>&1 || missing_repo+=("$p")
+	# The manifest lists host-side tooling by ARCH package name ('aur:' entries
+	# are AUR-only). Other distros get the range's own dependencies from
+	# install.sh (libvirt/QEMU/podman/openvpn/nmap) and everything else from the
+	# Kali attack image, so the host manifest is Arch-only by design.
+	PM=""
+	for _c in pacman apt-get dnf; do
+		command -v "$_c" >/dev/null 2>&1 && { PM="$_c"; break; }
 	done
-	if ((${#missing_repo[@]})); then
-		run pacman -S --needed --noconfirm "${missing_repo[@]}" || warn "some repo packages failed"
+
+	if [[ "$PM" != pacman ]]; then
+		warn "etc/packages.txt is an Arch manifest — skipping host tools (${PM:-no package manager})"
+		say "range deps come from install.sh; the full toolset lives in the Kali attack image"
+		say "  cyberlab build-kali   # build the attack image"
 	else
-		printf '%s   all repo packages already installed%s\n' "$c_dim" "$c_0"
-	fi
+		MANIFEST="$LAB_ROOT/etc/packages.txt"
+		[[ -f "$MANIFEST" ]] || die "missing $MANIFEST"
+		repo_pkgs=()
+		aur_pkgs=()
+		while IFS= read -r line || [[ -n "$line" ]]; do
+			line="${line%%#*}" # strip inline + full-line comments
+			line="$(printf '%s' "$line" | tr -d '[:space:]')"
+			[[ -z "$line" ]] && continue
+			if [[ "$line" == aur:* ]]; then aur_pkgs+=("${line#aur:}"); else repo_pkgs+=("$line"); fi
+		done <"$MANIFEST"
 
-	if ((${#aur_pkgs[@]})); then
-		say "Installing ${#aur_pkgs[@]} AUR package(s) as $RUNTIME_USER (this is slow)"
-		if ((DRY)); then
-			printf '%s   would run: runuser -u %s -- yay -S --needed %s%s\n' "$c_dim" "$RUNTIME_USER" "${aur_pkgs[*]}" "$c_0"
-		elif command -v yay >/dev/null 2>&1; then
-			runuser -u "$RUNTIME_USER" -- yay -S --needed --noconfirm "${aur_pkgs[@]}" ||
-				warn "some AUR packages failed — rerun: yay -S --needed ${aur_pkgs[*]}"
+		say "Installing ${#repo_pkgs[@]} repo package(s)"
+		missing_repo=()
+		for p in "${repo_pkgs[@]}"; do
+			pacman -Qq "$p" >/dev/null 2>&1 || missing_repo+=("$p")
+		done
+		if ((${#missing_repo[@]})); then
+			run pacman -S --needed --noconfirm "${missing_repo[@]}" || warn "some repo packages failed"
 		else
-			warn "yay not found; install AUR packages manually: ${aur_pkgs[*]}"
+			printf '%s   all repo packages already installed%s\n' "$c_dim" "$c_0"
 		fi
-	fi
 
-	# wireshark group for non-root capture
-	if getent group wireshark >/dev/null 2>&1; then
-		run usermod -aG wireshark "$RUNTIME_USER" 2>/dev/null || true
-		say "added $RUNTIME_USER to 'wireshark' group (re-login to capture unprivileged)"
+		if ((${#aur_pkgs[@]})); then
+			say "Installing ${#aur_pkgs[@]} AUR package(s) as $RUNTIME_USER (this is slow)"
+			if ((DRY)); then
+				printf '%s   would run: runuser -u %s -- yay -S --needed %s%s\n' "$c_dim" "$RUNTIME_USER" "${aur_pkgs[*]}" "$c_0"
+			elif command -v yay >/dev/null 2>&1; then
+				runuser -u "$RUNTIME_USER" -- yay -S --needed --noconfirm "${aur_pkgs[@]}" ||
+					warn "some AUR packages failed — rerun: yay -S --needed ${aur_pkgs[*]}"
+			else
+				warn "yay not found; install AUR packages manually: ${aur_pkgs[*]}"
+			fi
+		fi
+
+		# wireshark group for non-root capture
+		if getent group wireshark >/dev/null 2>&1; then
+			run usermod -aG wireshark "$RUNTIME_USER" 2>/dev/null || true
+			say "added $RUNTIME_USER to 'wireshark' group (re-login to capture unprivileged)"
+		fi
 	fi
 fi
 

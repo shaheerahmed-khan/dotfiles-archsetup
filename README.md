@@ -4,7 +4,8 @@ Arch Linux + Hyprland dotfiles — Catppuccin Mocha Glassmorphic theme.
 
 One command to set up a blazing fast system from bare metal. Every setting is
 tracked: shell, terminal, Hyprland (Lua config), Waybar, Rofi, Dunst, GTK/Qt,
-SDDM, sysctl, systemd units, and the opencode/pi AI-CLI config. `./install.sh` uses the full Arch pipeline on Arch-based systems and a portable `pkexec`/`sudo` pipeline on Ubuntu, Debian, Fedora, openSUSE, Alpine, and other distributions. Package names are translated per distribution; unavailable optional components are reported and skipped without discarding tracked Catppuccin Mocha configuration.
+SDDM, sysctl, systemd units, the air-gapped cyber range (`cyberlab`) and the
+opencode/pi AI-CLI config. `./install.sh` uses the full Arch pipeline on Arch-based systems and a portable `pkexec`/`sudo` pipeline on Ubuntu, Debian, Fedora, openSUSE, Alpine, and other distributions. Package names are translated per distribution; unavailable optional components are reported and skipped without discarding tracked Catppuccin Mocha configuration.
 
 ## Quick Start
 
@@ -22,8 +23,27 @@ The interactive installer lets you pick exactly what to install:
 - **Dev Tools** — Git + Lazygit + Bat + Fastfetch
 - **Apps** — Obsidian + Kvantum + GTK themes
 - **System Tuning** — Sysctl + Cpupower + Intel ucode
+- **Cyber Range** — `cyberlab` + libvirt/QEMU/podman (air-gapped VMs, container attack shell)
+
+The whole system — both the dotfiles and the cyber range — is this one repo.
+Nothing lives in a second checkout, so a fresh machine is a single clone.
 
 ## What's Included
+
+### Cyber Range
+
+The VM range lives in `cyber/` (CLI: `cyber/bin/cyberlab`, linked to
+`~/.local/bin/cyberlab` by `link.sh`). It is deliberately air-gapped: the libvirt
+network `cyber-range` has no `<forward>` element and egress is opt-in per session.
+
+```bash
+pkexec ~/dotfiles-archsetup/cyber/bootstrap.sh   # once: root setup (bridges, groups, packages)
+cyberlab doctor                                  # 17-point health check
+cyberlab up && cyberlab spawn target1            # offline Debian target
+cyberlab build-kali-vm                           # optional ~3.9 GB Kali base
+```
+
+Details: `cyber/LAB-SETUP.md` and `cyber/WORKFLOW.md`.
 
 ### Desktop
 | App | Config |
