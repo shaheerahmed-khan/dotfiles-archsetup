@@ -4,7 +4,7 @@ Practice environment for **TryHackMe / HackTheBox / PortSwigger Academy / Hacker
 local vulnerable targets, and AD labs. Built so the whole thing is disposable and
 cannot leak your real traffic.
 
-Managed by one command: `cyberlab` (`~/dev/personal/cyber/bin/cyberlab`) — renamed from `lab`, which was shadowing the AI-OS learning engine.
+Managed by one command: `cyberlab` (`~/dotfiles-archsetup/cyber/bin/cyberlab`) — renamed from `lab`, which was shadowing the AI-OS learning engine.
 
 ---
 
@@ -30,7 +30,7 @@ you pulled from a target — goes in a **VM**, which is the actual kernel bounda
 ## 2. One-time setup (the only step needing root)
 
 ```bash
-cd ~/dev/personal/cyber
+cd ~/dotfiles-archsetup/cyber
 ./bootstrap.sh --dry-run     # preview every change
 pkexec ./bootstrap.sh        # apply (polkit prompt — never sudo)
 newgrp libvirt               # or log out/in
@@ -223,7 +223,7 @@ cyberlab destroy target-01        # wipe it completely
 ## 5. Layout
 
 ```
-~/dev/personal/cyber/
+~/dotfiles-archsetup/cyber/
 ├── bin/cyberlab                 # the CLI
 ├── bootstrap.sh            # one-time root setup (idempotent, --dry-run)
 ├── etc/cyber-range.xml     # air-gapped libvirt network definition

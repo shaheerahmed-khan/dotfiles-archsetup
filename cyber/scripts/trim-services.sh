@@ -15,7 +15,7 @@
 #   ananicy-cpp, earlyoom, irqbalance          responsiveness + OOM safety
 #   NetworkManager, wpa_supplicant, upower, udisks2, polkit, resolved, timesyncd
 #
-#   sudo bash ~/dev/personal/cyber/scripts/trim-services.sh
+#   sudo bash ~/dotfiles-archsetup/cyber/scripts/trim-services.sh
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "run me with sudo" >&2; exit 1; }
 

@@ -11,10 +11,10 @@
 #
 # Rootless. Needs ~16 GB of free disk for the flatten.
 #
-#   bash ~/dev/personal/cyber/scripts/bake-kali-base.sh
+#   bash ~/dotfiles-archsetup/cyber/scripts/bake-kali-base.sh
 set -euo pipefail
 
-CYBER="${HOME}/dev/personal/cyber"
+CYBER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VM=kali-attack
 IMAGES=/var/lib/libvirt/images
 BASE="$IMAGES/kali-base.qcow2"

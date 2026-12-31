@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Junk cleanup that needs root — 2026-12-24
-#   sudo bash ~/dev/personal/cyber/scripts/system-cleanup-2026-12-24.sh
+#   sudo bash ~/dotfiles-archsetup/cyber/scripts/system-cleanup-2026-12-24.sh
 #
 # Userland caches were already pruned (~1.7 GB). This is the system half:
 # orphan packages, pacman cache, journal, core dumps, and the two failed units
@@ -59,5 +59,5 @@ echo "  podman rmi localhost/lab-kali:latest   # 4.18 GB attack-shell image — 
 echo "    (cyberlab shell would rebuild it, ~1.5 GB pull)"
 echo "  ~/.cargo/registry                      # 426 MB, slows cargo builds if dropped"
 echo "  ~/.rustup                              # 1.6 GB, installed toolchains"
-echo "  ~/dev/personal/cyber/logs              # 120 KB of build logs"
+echo "  ~/dotfiles-archsetup/cyber/logs              # 120 KB of build logs"
 echo "  ~/.dotfiles-backup-20261213-230959     # 96 KB pre-install config backup"

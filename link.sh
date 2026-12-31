@@ -78,6 +78,8 @@ printf '[Service]\nWorkingDirectory=%s\nExecStart=\nExecStart=%s server.js\n' \
 # same append-only log, so a review on either boot reaches the other.
 mkdir -p "$HOME/.local/bin"
 link "bin/lab" "$HOME/.local/bin/lab"
+# The cyber range CLI ships inside this repo at cyber/bin/cyberlab.
+link "cyber/bin/cyberlab" "$HOME/.local/bin/cyberlab"
 link "config/lab" "$HOME/.config/lab"
 for u in lab-health.service lab-health.timer lab-sync.service lab-sync.timer; do
     link "systemd/user/$u" "$HOME/.config/systemd/user/$u"
