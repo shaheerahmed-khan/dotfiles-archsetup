@@ -422,7 +422,7 @@ if command -v starship >/dev/null 2>&1; then
 fi
 
 
-# Cyber Lab — managed by ~/dev/personal/cyber/bin/cyberlab
+# Cyber Lab — managed by ~/develop/personal/cyber/bin/cyberlab
 #
 # The binary was renamed lab -> cyberlab on 2026-12-24: both the range and the
 # AI-OS learning engine installed a command called `lab`, and this directory is
@@ -437,10 +437,10 @@ export LIBVIRT_DEFAULT_URI=qemu:///system
 # The old lab-spawn/lab-destroy shell functions are gone: they needed sudo for
 # every call and never cleaned up overlay disks (that is how a 1.6G orphan was
 # left behind). Use `cyberlab spawn` / `cyberlab destroy` instead.
-path_add "$HOME/dev/personal/cyber/bin"
+path_add "$HOME/develop/personal/cyber/bin"
 alias ssh="TERM=xterm-256color ssh"
 # quick reach for the range when you are anywhere else
-alias labcd='cd ~/dev/personal/cyber'
+alias labcd='cd ~/develop/personal/cyber'
 # ruby gem user bin, via path_add so a nested shell does not stack a second copy
 # (pure-zsh glob avoids forking ruby — ~34 ms saved on every interactive shell)
 gem_bins=("$HOME"/.local/share/gem/ruby/*/bin(N/))
