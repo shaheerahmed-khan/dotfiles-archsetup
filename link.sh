@@ -71,6 +71,14 @@ for app in "Code" "Code - OSS"; do
     done
 done
 
+# XDG autostart overrides. A user .desktop with the same name as the one in
+# /etc/xdg/autostart shadows it; these hold Hidden=true for applets that are
+# not worth their idle memory (see config/autostart/).
+for f in "$REPO"/config/autostart/*.desktop; do
+    [ -e "$f" ] || continue
+    link "config/autostart/$(basename "$f")" "$HOME/.config/autostart/$(basename "$f")"
+done
+
 # Cyber-Hub user service (the dashboard reads both Obsidian vaults).
 link "config/systemd/user/cyberpunk-hub.service" "$HOME/.config/systemd/user/cyberpunk-hub.service"
 mkdir -p "$HOME/.config/systemd/user/cyberpunk-hub.service.d"

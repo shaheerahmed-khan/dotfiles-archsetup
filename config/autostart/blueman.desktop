@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Blueman Applet
+Comment=Disabled: the applet + its tray child held ~120 MB at idle and no
+Comment=device was paired. Start it by hand (blueman-applet) when you need it.
+Hidden=true
+X-GNOME-Autostart-enabled=false

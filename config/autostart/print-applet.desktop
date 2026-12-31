@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Print Applet
+Comment=Disabled: the system-config-printer applet sat idle at ~42 MB.
+Comment=Use the printer settings app when you actually print.
+Hidden=true
+X-GNOME-Autostart-enabled=false
