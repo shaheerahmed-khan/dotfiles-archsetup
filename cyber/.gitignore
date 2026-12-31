@@ -1,0 +1,13 @@
+# runtime state — never versioned
+logs/
+vms/
+work/
+*.log
+
+# never commit VPN profiles: they contain the private keys and the cert bundle
+*.ovpn
+
+# python noise from the AD tooling
+__pycache__/
+*.pyc
+.venv/

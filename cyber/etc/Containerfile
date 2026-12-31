@@ -1,0 +1,40 @@
+# ============================================================================
+#  lab-kali — the attack image used by `cyberlab shell`
+#  ---------------------------------------------------------------------------
+#  Built with normal networking (needs internet), then used both with and
+#  without the VPN. Inside the VPN netns there is no default route (killswitch),
+#  so a runtime `apt-get install` would fail. Baking the toolset into the image
+#  keeps `cyberlab shell` instant and works in both modes.
+#
+#  Deliberately NOT `kali-linux-headless`: that meta-package drags in ~1500
+#  packages and takes 30+ minutes to build. This list is the practical set for
+#  HTB/THM/PortSwigger/HackerOne work.
+#
+#  seclists and wordlists are NOT baked into this image (~4.3 GB saved).
+#  `cyberlab` bind-mounts the host's /usr/share/seclists and
+#  /usr/share/wordlists read-only into the container instead — no duplicate
+#  download, and wordlists stay current with pacman. On a host without them,
+#  run `cyberlab pkgs install seclists wordlists` to add them to the image.
+#
+#  Build:  cyberlab build-kali
+# ============================================================================
+FROM docker.io/kalilinux/kali-rolling:latest
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    TERM=xterm-256color
+
+RUN apt-get update -qq && \
+    apt-get install -y -qq --no-install-recommends \
+        iproute2 iputils-ping traceroute dnsutils net-tools \
+        nmap \
+        ffuf gobuster feroxbuster whatweb nikto sqlmap \
+        netexec python3-impacket \
+        hydra john hashcat \
+        tcpdump socat netcat-traditional \
+        tmux jq less vim curl wget git openssl \
+        python3 \
+        smbclient ldap-utils \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /work
+CMD ["sleep", "infinity"]

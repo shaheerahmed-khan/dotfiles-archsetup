@@ -1,0 +1,69 @@
+# Cybersecurity lab tooling — Arch Linux
+# Format: one package per line, '#' comments. Prefix "aur:" for AUR-only.
+# Installed by bootstrap.sh. Anything already present is skipped (--needed).
+
+# ── Core recon / scanning ────────────────────────────────────────
+nmap
+masscan
+gobuster
+nikto
+sqlmap
+whois
+bind            # dig / host / nslookup
+ldns            # drill, useful for DNS debugging over VPN
+curl
+wget
+jq
+git
+
+# ── Web / proxy ──────────────────────────────────────────────────
+zaproxy         # OWASP ZAP (Java GUI + CLI)
+firefox
+chromium        # second browser for role separation while testing
+ca-certificates
+
+# ── Password / crypto ────────────────────────────────────────────
+hydra
+john
+hashcat
+openssl
+
+# ── Networking / packet analysis ─────────────────────────────────
+wireshark-qt    # pulls tshark + dumpcap with proper group perms
+tcpdump
+socat
+openbsd-netcat
+traceroute
+mtr
+
+# ── Exploitation / post-ex ───────────────────────────────────────
+impacket        # v3: python lib + example scripts
+metasploit     # NOTE: comment out if you want a leaner install
+binwalk
+radare2
+gdb
+cgdb
+
+# ── Reverse engineering / misc ───────────────────────────────────
+ghidra
+python
+python-pipx
+go
+tmux
+tree
+unzip
+p7zip
+file
+xxd
+
+# ── AUR-only (built by yay as your user) ─────────────────────────
+aur:ffuf
+aur:feroxbuster
+aur:seclists
+aur:wordlists
+aur:netexec
+aur:whatweb
+aur:steghide
+aur:exiftool
+aur:burpsuite
+aur:rustscan

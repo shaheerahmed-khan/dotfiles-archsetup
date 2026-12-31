@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Air-gapped practice range.
+  SECURITY: deliberately NO <forward> element. libvirt therefore installs no
+  FORWARD/NAT rules, so guests can reach each other on 10.10.10.0/24 but can
+  never reach the internet or your LAN. UFW DEFAULT_FORWARD_POLICY is DROP,
+  so even a bug in libvirt cannot punch out.
+-->
+<network>
+  <name>cyber-range</name>
+  <bridge name='vibr-cyber' stp='on' delay='0'/>
+  <ip address='10.10.10.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.10.10.100' end='10.10.10.199'/>
+    </dhcp>
+  </ip>
+</network>
