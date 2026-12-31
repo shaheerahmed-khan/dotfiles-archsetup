@@ -105,11 +105,17 @@ systemctl disable --now iwd.service 2>/dev/null || true
 systemctl enable --now NetworkManager.service || true
 
 echo "[8/8] Default shell -> zsh"
-chsh -s /usr/bin/zsh phoenix || true
+# Any username, and zsh wherever this distro installs it.
+TARGET_USER=""
+[ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && TARGET_USER="$SUDO_USER"
+[ -n "$TARGET_USER" ] || TARGET_USER="$(logname 2>/dev/null || true)"
+[ -n "$TARGET_USER" ] && [ "$TARGET_USER" != root ] || TARGET_USER="$(getent passwd 1000 2>/dev/null | cut -d: -f1)"
+ZSH_BIN="$(command -v zsh || echo /usr/bin/zsh)"
+[ -n "$TARGET_USER" ] && chsh -s "$ZSH_BIN" "$TARGET_USER" || true
 
 echo
 echo "Root setup complete."
 echo "If Wi-Fi dropped, connect once with:  nmtui   (or the network applet)"
 echo "Then, as your user, run the AUR themes + finish with:"
 echo "  yay -S --needed catppuccin-gtk-theme-mocha catppuccin-cursors-mocha kvantum-theme-catppuccin-git"
-echo "  ~/dotfiles-archsetup/user-setup.sh"
+echo "  ./user-setup.sh   # from the repo clone"

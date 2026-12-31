@@ -40,7 +40,15 @@ for a in "$@"; do
 done
 
 [[ $EUID -eq 0 ]] || { echo "run me with sudo"; exit 1; }
-[[ -n "${SUDO_USER:-}" ]] && REAL_USER="$SUDO_USER" || REAL_USER="$(id -un 1000 2>/dev/null || echo phoenix)"
+# Whoever invoked us (sudo, pkexec, or the first human account) — never a baked-in name
+REAL_USER=""
+[ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && REAL_USER="$SUDO_USER"
+if [ -z "$REAL_USER" ] && [ -n "${PKEXEC_UID:-}" ]; then
+  REAL_USER="$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f1)"
+fi
+[ -n "$REAL_USER" ] && [ "$REAL_USER" != root ] || REAL_USER="$(logname 2>/dev/null || true)"
+[ -n "$REAL_USER" ] && [ "$REAL_USER" != root ] || REAL_USER="$(getent passwd 1000 2>/dev/null | cut -d: -f1)"
+[ -n "$REAL_USER" ] || { echo "cannot determine the user to configure"; exit 1; }
 
 c_ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; }
 c_warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }

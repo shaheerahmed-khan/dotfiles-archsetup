@@ -10,10 +10,16 @@ opencode/pi AI-CLI config. `./install.sh` uses the full Arch pipeline on Arch-ba
 ## Quick Start
 
 ```bash
-git clone https://github.com/shaheerahmed-khan/dotfiles-archsetup.git ~/dotfiles-archsetup
-cd ~/dotfiles-archsetup
+git clone https://github.com/shaheerahmed-khan/dotfiles-archsetup.git ~/dotfiles
+cd ~/dotfiles
 ./install.sh
 ```
+
+Nothing here is tied to a username, a home directory or a machine spec: clone to
+any path, on any account, on any of the supported distributions. `link.sh` relinks
+from wherever the clone lives, `scripts/relocate-home.sh` rewrites the handful of
+configs that must name an absolute path, and hardware (GPU, laptop/desktop, RAM,
+microcode) is detected at install time.
 
 The interactive installer lets you pick exactly what to install:
 - **Everything** — Full setup in one go
@@ -37,7 +43,7 @@ The VM range lives in `cyber/` (CLI: `cyber/bin/cyberlab`, linked to
 network `cyber-range` has no `<forward>` element and egress is opt-in per session.
 
 ```bash
-pkexec ~/dotfiles-archsetup/cyber/bootstrap.sh   # once: root setup (bridges, groups, packages)
+pkexec ./cyber/bootstrap.sh                      # once: root setup (bridges, groups, packages)
 cyberlab doctor                                  # 17-point health check
 cyberlab up && cyberlab spawn target1            # offline Debian target
 cyberlab build-kali-vm                           # optional ~3.9 GB Kali base
@@ -120,7 +126,7 @@ work too — the list above is just what the checks were verified against.
 sudo reboot
 
 # Verify
-sudo bash ~/dotfiles-archsetup/scripts/sysfix.sh --dry-run   # idempotent audit
+sudo bash scripts/sysfix.sh --dry-run            # idempotent audit
 sysctl vm.swappiness                                        # 180
 systemctl --failed                                          # 0 units
 grep -R intel-ucode /etc/default/grub /boot/loader/entries/ 2>/dev/null

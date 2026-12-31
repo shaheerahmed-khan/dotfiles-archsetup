@@ -24,7 +24,16 @@ set -euo pipefail
 
 LAB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IMAGES=/var/lib/libvirt/images
-RUNTIME_USER="${SUDO_USER:-phoenix}"
+# The user we configure. pkexec does not set SUDO_USER (it sets PKEXEC_UID), so
+# resolve the caller instead of assuming a name.
+RUNTIME_USER=""
+[ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && RUNTIME_USER="$SUDO_USER"
+if [ -z "$RUNTIME_USER" ] && [ -n "${PKEXEC_UID:-}" ]; then
+	RUNTIME_USER="$(getent passwd "$PKEXEC_UID" 2>/dev/null | cut -d: -f1)"
+fi
+[ -n "$RUNTIME_USER" ] && [ "$RUNTIME_USER" != root ] || RUNTIME_USER="$(logname 2>/dev/null || true)"
+[ -n "$RUNTIME_USER" ] && [ "$RUNTIME_USER" != root ] || RUNTIME_USER="$(getent passwd 1000 2>/dev/null | cut -d: -f1)"
+[ -n "$RUNTIME_USER" ] || { echo "cannot determine the user to configure" >&2; exit 1; }
 DRY=0
 SKIP_PKGS=0
 

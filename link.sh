@@ -5,6 +5,12 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TS="$(date +%Y%m%d-%H%M%S)"
 BK="$HOME/.dotfiles-backup-$TS"
 
+# ── Home relocation ─────────────────────────────────────────────────────────
+# Some configs must name an absolute path (kitty/alacritty program, wallpaper,
+# Obsidian vaults, opencode allowlist). Rewrite the author's home to $HOME so
+# one clone works for any username — a no-op when they are the same.
+[ -f "$REPO/scripts/relocate-home.sh" ] && bash "$REPO/scripts/relocate-home.sh"
+
 link() {
     local src="$REPO/$1" dst="$2" rel
     [ -e "$src" ] || { echo "skip (missing): $1"; return; }
@@ -71,6 +77,16 @@ mkdir -p "$HOME/.config/systemd/user/cyberpunk-hub.service.d"
 NODE_BIN=$(command -v node 2>/dev/null || printf '%s' /usr/bin/node)
 printf '[Service]\nWorkingDirectory=%s\nExecStart=\nExecStart=%s server.js\n' \
     "$REPO/cyberpunk-hub" "$NODE_BIN" > "$HOME/.config/systemd/user/cyberpunk-hub.service.d/override.conf"
+
+# Offline FTS5 memory index rebuild — same trick: the unit has a repo path in
+# ExecStart, so a drop-in carries the real clone location.
+if [ -f "$REPO/systemd/user/cyber-memory-fts.service" ]; then
+    link "systemd/user/cyber-memory-fts.service" "$HOME/.config/systemd/user/cyber-memory-fts.service"
+    mkdir -p "$HOME/.config/systemd/user/cyber-memory-fts.service.d"
+    printf '[Service]\nExecStart=\nExecStart=%s %s --fts-only\n' \
+        "$NODE_BIN" "$REPO/cyberpunk-hub/scripts/memory-index-build.mjs" \
+        > "$HOME/.config/systemd/user/cyber-memory-fts.service.d/override.conf"
+fi
 
 # ── Shared learning engine (the half of the system that builds skill) ──────
 # `lab` is the Arch implementation of the state contract in

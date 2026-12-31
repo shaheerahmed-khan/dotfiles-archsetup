@@ -35,7 +35,12 @@ KALI_VM_CPUS=2
 RANGE=cyber-range
 WORK="$LAB_ROOT/work"
 LOGS="$LAB_ROOT/logs"
-OVPN_DEFAULT="$HOME/vpn/ap-south-1-0xphoenixsynthwave-regular.ovpn"
+# Any *.ovpn under ~/vpn (or ~) — never one named after a particular account.
+OVPN_DEFAULT=""
+for _ovpn in "$HOME"/vpn/*.ovpn "$HOME"/*.ovpn; do
+  [[ -f "$_ovpn" ]] && { OVPN_DEFAULT="$_ovpn"; break; }
+done
+unset _ovpn
 # Prefer the locally-built image (tools baked in). Fall back to the upstream
 # base image only for building.
 LAB_KALI_IMAGE="localhost/lab-kali:latest"
@@ -923,7 +928,7 @@ ${C}DAILY${Z}
   cyberlab work                show \$LAB/work dir (host wordlists mounted read-only at /usr/share/*)
 
 ${C}TUNNEL${Z}  (container-held, host routing never touched)
-  cyberlab vpn up [cfg.ovpn]   start tunnel (default: THM ${OVPN_DEFAULT##*/}); caches openvpn after 1st run
+  cyberlab vpn up [cfg.ovpn]   start tunnel (default: ${OVPN_DEFAULT:+$OVPN_DEFAULT}); caches openvpn after 1st run
   cyberlab vpn status          killswitch checks (IPv4/IPv6), mssfix, shell attachment, VM route state
   cyberlab vpn down            tear it down (shell auto-rebinds to host network next time)
 

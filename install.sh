@@ -287,11 +287,12 @@ preflight() {
   fi
   ok "Arch Linux detected"
 
-  if [ ! -d /sys/firmware/efi ]; then
-    err "UEFI system required."
-    exit 1
+  if [ -d /sys/firmware/efi ]; then
+    ok "UEFI system detected"
+  else
+    # BIOS/legacy boot still works; only the bootloader step is skipped later.
+    warn "Legacy BIOS boot — bootloader configuration will be skipped"
   fi
-  ok "UEFI system detected"
 
   if ! ping -c1 archlinux.org &>/dev/null; then
     err "No internet connection."
@@ -726,6 +727,10 @@ apply_tracked_themes() {
 # ══════════════════════════════════════════════════════════
 link_dotfiles() {
   step "Linking Dotfiles"
+
+  # Make the clone work for this username before anything is linked.
+  [ -f "$DOTFILES_DIR/scripts/relocate-home.sh" ] && \
+    bash "$DOTFILES_DIR/scripts/relocate-home.sh" || true
 
   if $INSTALL_SHELL || $INSTALL_ALL; then
     link "$DOTFILES_DIR/.zshrc"        "$HOME/.zshrc"

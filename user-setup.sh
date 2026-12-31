@@ -22,7 +22,8 @@ mkdir -p "$HOME/Pictures/Screenshots"
 
 echo "== Cyberpunk Hub =="
 if command -v npm >/dev/null 2>&1; then
-    ( cd "$HOME/dotfiles-archsetup/cyberpunk-hub" && npm install --no-audit --no-fund )
+    REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    ( cd "$REPO/cyberpunk-hub" && npm install --no-audit --no-fund )
     systemctl --user daemon-reload
     systemctl --user enable --now cyberpunk-hub.service 2>/dev/null || true
 else

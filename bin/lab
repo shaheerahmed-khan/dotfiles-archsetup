@@ -893,7 +893,7 @@ def kernel_block() -> str:
         "## Cyber lab (this host)",
         "",
         (
-            "`cyberlab` is the lab CLI (`~/dotfiles-archsetup/cyber/bin/cyberlab`). The learning "
+            "`cyberlab` is the range CLI (`cyber/bin/cyberlab` in this repo, linked to `~/.local/bin`). The learning "
             "engine keeps the bare name `lab`; the range is `cyberlab` — do not conflate them."
         ),
         "- `cyberlab doctor` — lab health (range, VMs, tunnel, tooling)",

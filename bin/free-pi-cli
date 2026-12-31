@@ -4,7 +4,7 @@
 set -u
 export FREEPI_NO_AUTO_UPDATE=1
 
-home_dir="${HOME:-/home/phoenix}"
+home_dir="${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)}"
 entry=""
 for candidate in \
     "/usr/local/lib/node_modules/free-pi-cli/dist/index.js" \
