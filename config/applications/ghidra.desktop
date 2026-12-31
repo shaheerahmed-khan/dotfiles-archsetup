@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ghidra
+Comment=A software reverse engineering framework (Java UI scale matched to the 1.25 panel)
+Exec=env JAVA_TOOL_OPTIONS=-Dsun.java2d.uiScale=1.25 ghidra %F
+Icon=ghidra
+Categories=Development;Debugger;
+Terminal=false
+MimeType=application/x-ghidra-project;
+StartupNotify=true
+StartupWMClass=ghidra-Ghidra
+Keywords=ghidra,reverse,development,debugger,decompiler,disassembler,gdb,binary,analysis;
