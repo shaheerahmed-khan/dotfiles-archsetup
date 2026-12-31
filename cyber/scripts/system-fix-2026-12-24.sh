@@ -38,7 +38,12 @@ systemctl start pkgfile-update.service || echo "(still failing — check: journa
 
 # ── 3. leftover -debug orphan packages ───────────────────────────────────
 log "removing orphaned -debug packages"
-pacman -Qtdq >/dev/null 2>&1 && pacman -Rns --noconfirm $(pacman -Qtdq | tr '\n' ' ') || echo "(no orphans)"
+mapfile -t orphans < <(pacman -Qtdq 2>/dev/null || true)
+if ((${#orphans[@]})); then
+  pacman -Rns --noconfirm "${orphans[@]}"
+else
+  echo "(no orphans)"
+fi
 
 # ── 4. verify ────────────────────────────────────────────────────────────
 log "result"

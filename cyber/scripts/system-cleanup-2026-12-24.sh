@@ -15,9 +15,12 @@ df -h / | tail -1
 du -sh /var/cache/pacman/pkg 2>/dev/null || true
 
 # 1. orphan packages (4 leftover -debug builds)
-if pacman -Qtdq >/dev/null 2>&1; then
-  say "removing orphans: $(pacman -Qtdq | tr '\n' ' ')"
-  pacman -Rns --noconfirm $(pacman -Qtdq | tr '\n' ' ')
+# mapfile keeps package names intact as an array — an unquoted $(... | tr) would
+# word-split on whitespace (SC2046) and break on any name with a space.
+mapfile -t orphans < <(pacman -Qtdq 2>/dev/null || true)
+if ((${#orphans[@]})); then
+  say "removing orphans: ${orphans[*]}"
+  pacman -Rns --noconfirm "${orphans[@]}"
 else
   say "no orphan packages"
 fi
