@@ -71,6 +71,13 @@ for app in "Code" "Code - OSS"; do
     done
 done
 
+# User .desktop overrides (e.g. burpsuite with a Java UI scale). A file in
+# ~/.local/share/applications shadows the /usr/share/applications one.
+for f in "$REPO"/config/applications/*.desktop; do
+    [ -e "$f" ] || continue
+    link "config/applications/$(basename "$f")" "$HOME/.local/share/applications/$(basename "$f")"
+done
+
 # XDG autostart overrides. A user .desktop with the same name as the one in
 # /etc/xdg/autostart shadows it; these hold Hidden=true for applets that are
 # not worth their idle memory (see config/autostart/).

@@ -48,6 +48,23 @@ hl.env("XDG_SCREENSHOTS_DIR", (os.getenv("HOME") or "") .. "/Pictures/Screenshot
 -- handles per-app offload for anything that genuinely needs the T1200.
 hl.env("LIBVA_DRIVER_NAME", "iHD")
 hl.env("NVD_BACKEND", "direct")
+-- Qt apps on native Wayland scale themselves cleanly at 1.25; the xcb fallback
+-- keeps X11-only builds working.
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+
+--------------------------------
+---- XWAYLAND / FRACTIONAL ----
+--------------------------------
+-- The panel runs at scale 1.25. Without force_zero_scaling, XWayland clients
+-- (Burp Suite / Java / Qt apps that fall back to X11) are rendered at 1x and
+-- then upscaled by the compositor — that is the pixelated text. Zero scaling
+-- keeps them 1:1 crisp and the app scales its own UI (see the burpsuite
+-- launcher: -Dsun.java2d.uiScale=1.25).
+hl.config({
+    xwayland = {
+        force_zero_scaling = true,
+    },
+})
 
 -----------------------
 ---- LOOK AND FEEL ----

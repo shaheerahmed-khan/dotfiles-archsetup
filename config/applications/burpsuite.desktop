@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Burp Suite Free Edition
+Comment=Burp Suite with a Java UI scale that matches the 1.25 Hyprland panel
+Exec=env JAVA_TOOL_OPTIONS=-Dsun.java2d.uiScale=1.25 burpsuite %U
+Icon=burpsuite
+Categories=Development;Security;
+Terminal=false
+MimeType=application/x-extension-iml;
